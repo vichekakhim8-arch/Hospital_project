@@ -47,10 +47,54 @@ export const formatPhone = (value = '') => {
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
 }
 
+/** Reduce a full name/username to a clean first name ("jane.doe_2" → "Jane"). */
+export const cleanFirstName = (name) => {
+  const first = String(name || '')
+    .toLowerCase()
+    .replace(/[._-]+/g, ' ')
+    .replace(/\d+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .split(/\s+/)
+    .filter(Boolean)[0]
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : 'there'
+}
+
+/** Time-of-day greeting, e.g. "Good afternoon, Vicheka". */
+export const getGreeting = (name) => {
+  const hour = new Date().getHours()
+  const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  return `${part}, ${cleanFirstName(name)}`
+}
+
+/** Long-form date for the header subtitle, e.g. "Wednesday, August 19, 2026". */
+export const getTodayLabel = () =>
+  new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })
+
+export const toDateKey = (value) => {
+  if (!value) return ''
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10)
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
 export default {
   formatCurrency,
   formatDate,
   formatDateTime,
   getInitials,
   formatPhone,
+  toDateKey,
+  cleanFirstName,
+  getGreeting,
+  getTodayLabel,
 }

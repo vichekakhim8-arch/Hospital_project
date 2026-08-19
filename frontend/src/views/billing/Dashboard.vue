@@ -1,49 +1,53 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Billing Dashboard</h1>
-        <p class="page-subtitle">Financial overview, payment activity and outstanding balances.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-outline">
-          <i class="bi bi-download"></i> Export
+    <DashboardHeader :title="greeting" :subtitle="subtitle">
+      <template #center>
+        <TimeRangeFilter v-model="selectedRange" />
+      </template>
+      <template #actions>
+        <button class="btn btn-outline" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
         </button>
-        <button class="btn btn-primary">
-          <i class="bi bi-receipt"></i> New Invoice
+        <button class="btn btn-primary" type="button" @click="openForm()">
+          <i class="bi bi-receipt" aria-hidden="true"></i>
+          New Invoice
         </button>
-      </div>
-    </div>
+      </template>
+    </DashboardHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card" v-for="stat in stats" :key="stat.label">
-        <div class="stat-icon" :style="{ background: stat.color }">
-          <i :class="stat.icon"></i>
-        </div>
-        <div class="stat-body">
-          <span class="stat-value">{{ stat.value }}</span>
-          <span class="stat-label">{{ stat.label }}</span>
-        </div>
-      </div>
-    </div>
+    <DashboardToolbar
+      v-model:search="searchQuery"
+      v-model:category="activeCategory"
+      :categories="categories"
+      v-model:view="gridView"
+      view-storage-key="billing-dashboard-view"
+    />
 
-    <div class="content-grid two-col">
+    <DraggableStatGrid
+      :cards="filteredCards"
+      storage-key="billing-dashboard-card-order"
+      :view="gridView"
+      :search="searchQuery"
+    />
+
+    <div class="split-2">
       <div class="card">
-        <div class="card-header">
-          <h3>Revenue Trend</h3>
+        <div class="card-head">
+          <div><h3>Revenue Trend</h3><div class="sub">Last 7 months</div></div>
           <span class="chip success">+12.4%</span>
         </div>
         <div class="mini-chart">
           <div v-for="item in revenueBars" :key="item.label" class="bar-group">
-            <span class="bar" :style="{ height: item.value + '%' }"></span>
+            <span class="bar" :style="{ height: item.value + '%' }" aria-hidden="true"></span>
             <small>{{ item.label }}</small>
           </div>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-header">
-          <h3>Outstanding</h3>
+        <div class="card-head">
+          <div><h3>Outstanding</h3><div class="sub">Accounts requiring attention</div></div>
           <span class="chip warning">7 accounts</span>
         </div>
         <div class="stack-list">
@@ -64,10 +68,10 @@
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <h3>Recent Invoices</h3>
-        <router-link class="link" to="/admin/billing/invoices">View all</router-link>
+    <div class="card mt-3">
+      <div class="card-head">
+        <div><h3>Recent Invoices</h3><div class="sub">Latest billing activity</div></div>
+        <router-link to="/admin/billing/invoices" class="btn btn-ghost btn-sm">View all</router-link>
       </div>
       <div class="table-wrap">
         <table class="data-table responsive">
@@ -95,22 +99,106 @@
               <td data-label="Method">{{ invoice.method }}</td>
               <td data-label="Status"><span class="badge" :class="badgeClass(invoice.status)">{{ invoice.status }}</span></td>
             </tr>
+            <tr v-if="!invoices.length"><td colspan="6"><EmptyState icon="bi bi-receipt" title="No invoices yet" message="Create your first invoice to get started." /></td></tr>
           </tbody>
         </table>
       </div>
     </div>
+
+    <!-- New invoice modal -->
+    <AppModal v-model="showForm" title="New Invoice">
+      <form novalidate>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="inv-patient">Patient</label>
+            <input id="inv-patient" class="form-control" :class="{ 'is-invalid': errors.patient }" v-model="form.patient" placeholder="e.g. Sarah Johnson" />
+            <div v-if="errors.patient" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient }}</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-amount">Amount</label>
+            <input id="inv-amount" class="form-control" type="number" min="0" step="0.01" :class="{ 'is-invalid': errors.amount }" v-model.number="form.amount" placeholder="e.g. 250" />
+            <div v-if="errors.amount" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.amount }}</div>
+          </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="inv-method">Payment method</label>
+            <select id="inv-method" class="form-control form-select" v-model="form.method">
+              <option v-for="m in methods" :key="m" :value="m">{{ m }}</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-status">Status</label>
+            <select id="inv-status" class="form-control form-select" v-model="form.status">
+              <option v-for="s in statuses" :key="s" :value="s">{{ s }}</option>
+            </select>
+          </div>
+        </div>
+      </form>
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="showForm = false" :disabled="saving">Cancel</button>
+        <button type="button" class="btn btn-primary" @click="save" :disabled="saving">
+          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+          <i v-else class="bi bi-check2" aria-hidden="true"></i>
+          Create Invoice
+        </button>
+      </template>
+    </AppModal>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import { useToast } from 'vue-toastification'
+import { useAuthStore } from '../../stores/authStore'
+import { getGreeting, getTodayLabel } from '../../utils/formatters'
+import DashboardHeader from '../../components/common/DashboardHeader.vue'
+import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
+import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import AppModal from '../../components/common/AppModal.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+
+const toast = useToast()
+const auth = useAuthStore()
+
+const greeting = computed(() => getGreeting(auth.user?.name))
+const subtitle = computed(() => `Financial overview — ${getTodayLabel()}`)
+
+const selectedRange = ref('This Week')
+
+/* ── Toolbar state (search / category / view) ── */
+const searchQuery = ref('')
+const activeCategory = ref('All')
+const gridView = ref('grid')
+
+const categories = computed(() => {
+  const groups = [...new Set(metricCards.value.map((card) => card.group).filter(Boolean))]
+  return ['All', ...groups]
+})
+
+const filteredCards = computed(() => {
+  if (activeCategory.value === 'All') return metricCards.value
+  return metricCards.value.filter((card) => card.group === activeCategory.value)
+})
 
 const stats = ref([
-  { label: 'Total Revenue', value: '$48,260', color: 'var(--primary)', icon: 'bi bi-currency-dollar' },
-  { label: 'Collected', value: '$35,990', color: 'var(--success)', icon: 'bi bi-check2-circle' },
-  { label: 'Pending', value: '$9,740', color: 'var(--warning)', icon: 'bi bi-hourglass-split' },
-  { label: 'Refunds', value: '$1,530', color: 'var(--danger)', icon: 'bi bi-arrow-counterclockwise' },
+  { label: 'Total Revenue', value: '$48,260', color: 'var(--primary)', icon: 'bi bi-currency-dollar', group: 'Revenue' },
+  { label: 'Collected', value: '$35,990', color: 'var(--success)', icon: 'bi bi-check2-circle', group: 'Collections' },
+  { label: 'Pending', value: '$9,740', color: 'var(--warning)', icon: 'bi bi-hourglass-split', group: 'Collections' },
+  { label: 'Refunds', value: '$1,530', color: 'var(--danger)', icon: 'bi bi-arrow-counterclockwise', group: 'Collections' },
 ])
+
+const metricCards = computed(() =>
+  stats.value.map((stat) => ({
+    id: stat.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    label: stat.label,
+    value: stat.value,
+    icon: stat.icon,
+    color: stat.color,
+    group: stat.group,
+  }))
+)
 
 const revenueBars = ref([
   { label: 'Jan', value: 42 },
@@ -135,6 +223,51 @@ const invoices = ref([
   { id: 1048, patient: 'Robert Wilson', date: 'Aug 16, 2026', amount: '$2,150', method: 'Bank Transfer', status: 'Overdue' },
 ])
 
+const methods = ['Card', 'Cash', 'Insurance', 'Bank Transfer']
+const statuses = ['Paid', 'Pending', 'Overdue']
+
+const showForm = ref(false)
+const saving = ref(false)
+const errors = ref({})
+const form = ref(blankForm())
+
+function blankForm() {
+  return { patient: '', amount: null, method: methods[0], status: 'Pending' }
+}
+
+function openForm() {
+  form.value = blankForm()
+  errors.value = {}
+  showForm.value = true
+}
+
+function validate() {
+  const errs = {}
+  if (!form.value.patient.trim()) errs.patient = 'Patient name is required'
+  if (!form.value.amount || form.value.amount <= 0) errs.amount = 'Enter a valid amount'
+  errors.value = errs
+  return Object.keys(errs).length === 0
+}
+
+function save() {
+  if (saving.value) return
+  if (!validate()) return
+  saving.value = true
+  setTimeout(() => {
+    const id = Math.max(1000, ...invoices.value.map((x) => x.id)) + 1
+    const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    const amount = '$' + Number(form.value.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    invoices.value.unshift({ id, patient: form.value.patient, date, amount, method: form.value.method, status: form.value.status })
+    toast.success(`Invoice #INV-${id} created`)
+    saving.value = false
+    showForm.value = false
+  }, 400)
+}
+
+const handleExport = () => {
+  toast.info('Invoice export is being prepared…')
+}
+
 const initials = (name) => name.split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase()
 
 const badgeClass = (status) => {
@@ -145,104 +278,34 @@ const badgeClass = (status) => {
 </script>
 
 <style scoped>
-.page {
-  padding-bottom: 1.5rem;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.page-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.page-title {
-  margin: 0;
-  font-size: clamp(1.6rem, 2vw, 2.2rem);
-  font-weight: 800;
-  color: var(--gray-900);
-}
-
-.page-subtitle {
-  margin: 0;
-  color: var(--gray-500);
-  font-size: 0.96rem;
-}
-
-.page-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.content-grid {
-  display: grid;
-  gap: 1.25rem;
-  margin-bottom: 1.5rem;
-}
-
-.two-col {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--gray-200);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
-  padding: 1.25rem;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-
-.card-header h3 {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--gray-900);
-}
-
 .chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
   border-radius: 999px;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.72rem;
+  padding: 3px 10px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 
 .chip.success {
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--success);
+  background: var(--success-soft);
+  color: var(--success-dark);
 }
 
 .chip.warning {
-  background: rgba(245, 158, 11, 0.12);
-  color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning-dark);
 }
 
 .mini-chart {
-  height: 220px;
+  height: 200px;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: end;
-  gap: 0.8rem;
-  padding: 1rem 0.25rem 0.35rem;
+  gap: 0.7rem;
+  padding: 1rem 1.25rem 0.35rem;
 }
 
 .bar-group {
@@ -251,26 +314,27 @@ const badgeClass = (status) => {
   flex-direction: column;
   align-items: center;
   justify-content: end;
-  gap: 0.5rem;
+  gap: 0.45rem;
 }
 
 .bar {
   width: 100%;
-  max-width: 32px;
-  border-radius: 10px 10px 0 0;
-  background: linear-gradient(180deg, rgba(42, 125, 225, 0.9), rgba(42, 125, 225, 0.45));
-  min-height: 18px;
+  max-width: 28px;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.9), rgba(37, 99, 235, 0.45));
+  min-height: 16px;
 }
 
 .bar-group small {
-  font-size: 0.7rem;
-  color: var(--gray-500);
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .stack-list {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.6rem;
+  padding: 1rem 1.25rem 1.25rem;
 }
 
 .stack-item {
@@ -278,27 +342,28 @@ const badgeClass = (status) => {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.9rem 0.75rem;
-  border: 1px solid var(--gray-200);
-  border-radius: 14px;
-  background: var(--gray-50);
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
 }
 
 .stack-user {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
 }
 
 .stack-user strong {
   display: block;
-  font-size: 0.92rem;
-  color: var(--gray-900);
+  font-size: 13.5px;
+  color: var(--text-strong);
 }
 
 .stack-user small,
 .amount-block small {
-  color: var(--gray-500);
+  color: var(--text-muted);
+  font-size: 11.5px;
 }
 
 .amount-block {
@@ -308,117 +373,6 @@ const badgeClass = (status) => {
 .amount-block span {
   display: block;
   font-weight: 700;
-  color: var(--gray-900);
-}
-
-.link {
-  color: var(--primary);
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.table-wrap {
-  overflow-x: auto;
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  min-width: 720px;
-}
-
-.data-table th,
-.data-table td {
-  padding: 0.9rem 0.8rem;
-  border-bottom: 1px solid var(--gray-200);
-  text-align: left;
-}
-
-.data-table th {
-  font-size: 0.73rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--gray-500);
-  background: rgba(15, 23, 42, 0.02);
-}
-
-.cell-user {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-}
-
-.avatar {
-  width: 2.1rem;
-  height: 2.1rem;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.7rem;
-  font-weight: 700;
-  background: linear-gradient(135deg, var(--primary), #7dd3fc);
-  color: white;
-}
-
-.avatar.sm {
-  width: 1.8rem;
-  height: 1.8rem;
-  font-size: 0.62rem;
-}
-
-.name,
-.muted,
-.strong {
-  font-weight: 600;
-}
-
-.muted {
-  color: var(--gray-500);
-}
-
-.strong {
-  color: var(--gray-900);
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.35rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.badge-success {
-  background: rgba(16, 185, 129, 0.12);
-  color: var(--success);
-}
-
-.badge-warning {
-  background: rgba(245, 158, 11, 0.12);
-  color: var(--warning);
-}
-
-.badge-danger {
-  background: rgba(239, 68, 68, 0.12);
-  color: var(--danger);
-}
-
-@media (max-width: 820px) {
-  .page-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .page-actions {
-    width: 100%;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .two-col {
-    grid-template-columns: 1fr;
-  }
+  color: var(--text-strong);
 }
 </style>

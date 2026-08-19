@@ -15,19 +15,19 @@ defineProps({
     </div>
 
     <div class="payment-form">
-      <label class="field">
-        <span>Method</span>
-        <select>
+      <div class="form-group">
+        <label class="form-label" for="pay-method">Method</label>
+        <select id="pay-method" class="form-control form-select">
           <option>Cash</option>
           <option>Card</option>
           <option>Insurance</option>
         </select>
-      </label>
+      </div>
 
-      <label class="field">
-        <span>Amount received</span>
-        <input type="number" :value="total" />
-      </label>
+      <div class="form-group">
+        <label class="form-label" for="pay-amount">Amount received</label>
+        <input id="pay-amount" class="form-control" type="number" :value="total" />
+      </div>
     </div>
 
     <button type="button" class="btn btn-primary btn-block">Complete Payment</button>
@@ -44,41 +44,17 @@ defineProps({
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.9rem;
 }
 
 .payment-header h3 {
   margin: 0;
+  font-size: 15px;
 }
 
 .payment-form {
   display: grid;
-  gap: 0.9rem;
+  gap: 0.75rem;
   margin-bottom: 1rem;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.field span {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-  font-weight: 700;
-}
-
-input,
-select {
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-2);
-  color: var(--text-strong);
-  padding: 0.8rem 0.9rem;
-  font: inherit;
 }
 </style>

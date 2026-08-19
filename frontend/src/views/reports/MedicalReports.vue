@@ -1,30 +1,25 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Medical Reports</h1>
-        <p class="page-subtitle">Clinical outcomes and department performance analytics.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-outline"><i class="bi bi-filter"></i> Filter</button>
-        <button class="btn btn-primary"><i class="bi bi-download"></i> Export</button>
-      </div>
-    </div>
+    <PageHeader title="Medical Reports" subtitle="Clinical outcomes and department performance analytics.">
+      <template #actions>
+        <button class="btn btn-outline" type="button" @click="handleFilter">
+          <i class="bi bi-filter" aria-hidden="true"></i>
+          Filter
+        </button>
+        <button class="btn btn-primary" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
+        </button>
+      </template>
+    </PageHeader>
 
-    <div class="card card-pad">
-      <div class="summary-grid">
-        <div class="summary-box" v-for="item in summary" :key="item.label">
-          <span class="summary-label">{{ item.label }}</span>
-          <strong>{{ item.value }}</strong>
-        </div>
-      </div>
-    </div>
+    <DraggableStatGrid :cards="metricCards" storage-key="reports-medical-reports-card-order" />
 
-    <div class="content-grid two-col">
+    <div class="split-2">
       <div class="card card-pad">
         <div class="card-head compact">
           <h3>Clinical Outcomes</h3>
-          <span class="chip success">Stable</span>
+          <span class="badge badge-success">Stable</span>
         </div>
         <div class="list">
           <div class="list-row" v-for="row in outcomes" :key="row.label">
@@ -38,7 +33,7 @@
       <div class="card card-pad">
         <div class="card-head compact">
           <h3>Top Departments</h3>
-          <span class="chip neutral">Live</span>
+          <span class="badge badge-info">Live</span>
         </div>
         <div class="dept-list">
           <div class="dept-item" v-for="dept in departments" :key="dept.name">
@@ -55,14 +50,29 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import { useToast } from 'vue-toastification'
+import PageHeader from '../../components/common/PageHeader.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+
+const toast = useToast()
 
 const summary = ref([
-  { label: 'Patients Treated', value: '2,480' },
-  { label: 'Readmission', value: '4.8%' },
-  { label: 'Average Recovery', value: '5.2 days' },
-  { label: 'Surgery Success', value: '97.1%' },
+  { label: 'Patients Treated', value: '2,480', icon: 'bi bi-people-fill', color: 'var(--primary)' },
+  { label: 'Readmission', value: '4.8%', icon: 'bi bi-arrow-repeat', color: 'var(--warning)' },
+  { label: 'Average Recovery', value: '5.2 days', icon: 'bi bi-clock-history', color: 'var(--success)' },
+  { label: 'Surgery Success', value: '97.1%', icon: 'bi bi-check2-circle', color: 'var(--purple)' },
 ])
+
+const metricCards = computed(() =>
+  summary.value.map((item) => ({
+    id: item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    label: item.label,
+    value: item.value,
+    icon: item.icon,
+    color: item.color,
+  }))
+)
 
 const outcomes = ref([
   { label: 'Recovery Rate', value: 94, color: 'var(--primary)' },
@@ -77,108 +87,36 @@ const departments = ref([
   { name: 'Pediatrics', score: 90, color: 'var(--warning)' },
   { name: 'Orthopedics', score: 82, color: 'var(--purple)' },
 ])
+
+const handleExport = () => {
+  toast.info('Medical report export is being prepared…')
+}
+
+const handleFilter = () => {
+  toast.info('Filter options are opening\u2026')
+}
 </script>
 
 <style scoped>
-.page { padding-bottom: 1.5rem; }
-
-.summary-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-}
-
-.summary-box {
-  background: var(--gray-50);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.summary-label {
-  color: var(--text-muted);
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.summary-box strong {
-  color: var(--text-strong);
-  font-size: 1.25rem;
-}
-
-.content-grid {
-  display: grid;
-  gap: 1.25rem;
-  margin-top: 1.5rem;
-}
-
-.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
-}
-
-.card-pad { padding: 1.25rem; }
-
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-
-.card-head.compact { margin-bottom: 1.1rem; }
-
-.card-head h3 {
-  margin: 0;
-  font-size: 1.04rem;
-  font-weight: 700;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.chip.success {
-  background: rgba(16, 185, 129, 0.12);
-  color: var(--success);
-}
-
-.chip.neutral {
-  background: rgba(42, 125, 225, 0.12);
-  color: var(--primary);
-}
-
 .list,
-.dept-list { display: flex; flex-direction: column; gap: 1rem; }
-
-.list-row,
-.dept-item { display: flex; flex-direction: column; gap: 0.5rem; }
+.dept-list { display: flex; flex-direction: column; gap: 0.9rem; }
 
 .list-row {
   display: grid;
   grid-template-columns: 1fr 1.5fr auto;
   align-items: center;
   gap: 0.8rem;
+  font-size: 13.5px;
+}
+
+.list-row strong {
+  font-size: 13px;
+  color: var(--text-strong);
 }
 
 .progress {
   width: 100%;
-  height: 9px;
+  height: 8px;
   border-radius: 999px;
   background: var(--gray-200);
   overflow: hidden;
@@ -195,26 +133,11 @@ const departments = ref([
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  font-size: 13.5px;
 }
 
-@media (max-width: 820px) {
-  .summary-grid,
-  .two-col { grid-template-columns: 1fr 1fr; }
-}
-
-@media (max-width: 620px) {
-  .page-header {
-    align-items: flex-start;
-  }
-
-  .page-actions {
-    width: 100%;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .summary-grid,
-  .two-col,
-  .list-row { grid-template-columns: 1fr; }
+.dept-head strong {
+  font-size: 13px;
+  color: var(--text-strong);
 }
 </style>

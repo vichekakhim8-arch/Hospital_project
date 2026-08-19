@@ -1,31 +1,31 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Audit Logs</h1>
-        <p class="page-subtitle">Track all critical actions across the platform.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-outline"><i class="bi bi-funnel"></i> Filters</button>
-        <button class="btn btn-primary"><i class="bi bi-download"></i> Export</button>
-      </div>
-    </div>
+    <PageHeader title="Audit Logs" subtitle="Track all critical actions across the platform.">
+      <template #actions>
+        <button class="btn btn-outline" type="button" @click="handleFilters">
+          <i class="bi bi-funnel" aria-hidden="true"></i>
+          Filters
+        </button>
+        <button class="btn btn-primary" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
+        </button>
+      </template>
+    </PageHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card"><div class="stat-icon" style="background:var(--primary)"><i class="bi bi-list-check"></i></div><div class="stat-body"><span class="stat-value">48,210</span><span class="stat-label">Total Events</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--success)"><i class="bi bi-person-check"></i></div><div class="stat-body"><span class="stat-value">12,402</span><span class="stat-label">User Actions</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--warning)"><i class="bi bi-shield-exclamation"></i></div><div class="stat-body"><span class="stat-value">37</span><span class="stat-label">Security Events</span></div></div>
-    </div>
+    <DraggableStatGrid :cards="metricCards" storage-key="super-admin-audit-logs-card-order" />
 
     <div class="toolbar">
-      <div class="search-bar">
-        <i class="bi bi-search"></i>
-        <input class="form-control" type="search" placeholder="Search logs..." v-model="search" @input="currentPage = 1" />
-      </div>
-      <select class="form-select" v-model="filterAction" @change="currentPage = 1">
+      <SearchInput v-model="search" placeholder="Search logs…" label="Search logs" @update:model-value="currentPage = 1" />
+      <select class="form-select" v-model="filterAction" aria-label="Filter by action" @change="currentPage = 1">
         <option value="">All Actions</option>
         <option v-for="a in actions" :key="a" :value="a">{{ a }}</option>
       </select>
+      <DateFilter v-model="dateFilter" />
+      <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
+        <i class="bi bi-x-circle" aria-hidden="true"></i>
+        Clear Filters
+      </button>
     </div>
 
     <div class="card">
@@ -53,18 +53,18 @@
               <td data-label="Status"><span class="badge" :class="log.status === 'Success' ? 'badge-success' : 'badge-danger'">{{ log.status }}</span></td>
             </tr>
             <tr v-if="pagedLogs.length === 0">
-              <td colspan="6"><div class="empty-state"><i class="bi bi-journal-x"></i><h4>No logs found</h4></div></td>
+              <td colspan="6">
+                <EmptyState icon="bi bi-journal-x" title="No logs found" message="Try adjusting your search or filters.">
+                  <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
+                </EmptyState>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <div class="card-pad flex items-center" style="border-top:1px solid var(--border)">
+      <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
         <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} events</span>
-        <div class="pagination">
-          <button class="page-btn" :disabled="currentPage === 1" @click="currentPage--"><i class="bi bi-chevron-left"></i></button>
-          <button v-for="p in totalPages" :key="p" class="page-btn" :class="{ active: p === currentPage }" @click="currentPage = p">{{ p }}</button>
-          <button class="page-btn" :disabled="currentPage === totalPages" @click="currentPage++"><i class="bi bi-chevron-right"></i></button>
-        </div>
+        <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
       </div>
     </div>
   </div>
@@ -72,10 +72,27 @@
 
 <script setup>
 import { ref, computed } from 'vue'
+import { useToast } from 'vue-toastification'
+import PageHeader from '../../components/common/PageHeader.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import SearchInput from '../../components/common/SearchInput.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import AppPagination from '../../components/common/AppPagination.vue'
+import DateFilter from '../../components/common/DateFilter.vue'
+import { toDateKey } from '../../utils/formatters.js'
+
+const toast = useToast()
+
+const metricCards = [
+  { id: 'total-events', label: 'Total Events', value: '48,210', icon: 'bi bi-list-check', color: 'var(--primary)' },
+  { id: 'user-actions', label: 'User Actions', value: '12,402', icon: 'bi bi-person-check', color: 'var(--success)' },
+  { id: 'security-events', label: 'Security Events', value: '37', icon: 'bi bi-shield-exclamation', color: 'var(--warning)' },
+]
 
 const actions = ['Login', 'Create', 'Update', 'Delete', 'Export', 'Config Change']
 const search = ref('')
 const filterAction = ref('')
+const dateFilter = ref('')
 const currentPage = ref(1)
 const perPage = 8
 
@@ -97,13 +114,31 @@ const filtered = computed(() =>
     const q = search.value.toLowerCase()
     const match = !q || l.user.toLowerCase().includes(q) || l.action.toLowerCase().includes(q) || l.hospital.toLowerCase().includes(q) || l.ip.includes(q)
     const a = !filterAction.value || l.action === filterAction.value
-    return match && a
+    const t = !dateFilter.value || toDateKey(l.time) === dateFilter.value
+    return match && a && t
   })
 )
 const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
 const start = computed(() => (currentPage.value - 1) * perPage + 1)
 const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
 const pagedLogs = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
+
+const hasActiveFilters = computed(() => Boolean(search.value || filterAction.value || dateFilter.value))
+
+const resetFilters = () => {
+  search.value = ''
+  filterAction.value = ''
+  dateFilter.value = ''
+  currentPage.value = 1
+}
+
+const handleExport = () => {
+  toast.info('Audit log export is being prepared…')
+}
+
+const handleFilters = () => {
+  toast.info('Advanced filters are opening\u2026')
+}
 
 const actionClass = (a) => ({
   'Login': 'badge-info',
@@ -116,3 +151,11 @@ const actionClass = (a) => ({
 
 const initials = (name) => name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
 </script>
+
+<style scoped>
+.table-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+}
+</style>

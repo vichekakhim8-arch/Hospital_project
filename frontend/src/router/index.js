@@ -1,59 +1,106 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import { useAuthStore, getDashboardRouteForRole, normalizeRole } from '../stores/authStore'
+
 import AuthLayout from '../layouts/AuthLayout.vue'
 import DashboardLayout from '../layouts/DashboardLayout.vue'
 
-import Login from '../views/auth/Login.vue'
-import ForgotPassword from '../views/auth/ForgotPassword.vue'
-import Register from '../views/auth/Register.vue'
-import ResetPassword from '../views/auth/ResetPassword.vue'
+// Auth
+const Login = () => import('../views/auth/Login.vue')
+const ForgotPassword = () => import('../views/auth/ForgotPassword.vue')
+const Register = () => import('../views/auth/Register.vue')
+const ResetPassword = () => import('../views/auth/ResetPassword.vue')
 
-import Dashboard from '../views/admin/Dashboard.vue'
-import Patients from '../views/admin/Patients.vue'
-import Doctors from '../views/admin/Doctors.vue'
-import Departments from '../views/admin/Departments.vue'
-import Appointments from '../views/admin/Appointments.vue'
-import Records from '../views/admin/Records.vue'
-import Pharmacy from '../views/admin/Pharmacy.vue'
-import Laboratory from '../views/admin/Laboratory.vue'
-import Queue from '../views/admin/Queue.vue'
-import Billing from '../views/admin/Billing.vue'
-import BillingDashboard from '../views/billing/Dashboard.vue'
-import BillingInvoices from '../views/billing/Invoices.vue'
-import BillingPayments from '../views/billing/Payments.vue'
-import BillingReports from '../views/billing/Reports.vue'
-import Reports from '../views/admin/Reports.vue'
-import Notifications from '../views/admin/Notifications.vue'
-import Users from '../views/admin/Users.vue'
-import Roles from '../views/admin/Roles.vue'
-import Permissions from '../views/admin/Permissions.vue'
-import Settings from '../views/admin/Settings.vue'
-import Profile from '../views/admin/Profile.vue'
+// Admin
+const AdminDashboard = () => import('../views/admin/Dashboard.vue')
+const AdminPatients = () => import('../views/admin/Patients.vue')
+const AdminDoctors = () => import('../views/admin/Doctors.vue')
+const AdminDepartments = () => import('../views/admin/Departments.vue')
+const AdminAppointments = () => import('../views/admin/Appointments.vue')
+const AdminRecords = () => import('../views/admin/Records.vue')
+const AdminPharmacy = () => import('../views/admin/Pharmacy.vue')
+const AdminLaboratory = () => import('../views/admin/Laboratory.vue')
+const AdminQueue = () => import('../views/admin/Queue.vue')
+const AdminBilling = () => import('../views/admin/Billing.vue')
+const AdminReports = () => import('../views/admin/Reports.vue')
+const AdminNotifications = () => import('../views/admin/Notifications.vue')
+const AdminUsers = () => import('../views/admin/Users.vue')
+const AdminRoles = () => import('../views/admin/Roles.vue')
+const AdminPermissions = () => import('../views/admin/Permissions.vue')
+const AdminSettings = () => import('../views/admin/Settings.vue')
+const AdminProfile = () => import('../views/admin/Profile.vue')
 
-import SuperDashboard from '../views/super-admin/Dashboard.vue'
-import SuperUsers from '../views/super-admin/Users.vue'
-import SuperRoles from '../views/super-admin/Roles.vue'
-import SuperPermissions from '../views/super-admin/Permissions.vue'
-import SuperSystemSettings from '../views/super-admin/SystemSettings.vue'
-import SuperHospitalSettings from '../views/super-admin/HospitalSettings.vue'
-import SuperAuditLogs from '../views/super-admin/AuditLogs.vue'
-import SuperBackup from '../views/super-admin/Backup.vue'
-import SuperReports from '../views/super-admin/Reports.vue'
+// Billing module
+const BillingDashboard = () => import('../views/billing/Dashboard.vue')
+const BillingInvoices = () => import('../views/billing/Invoices.vue')
+const BillingPayments = () => import('../views/billing/Payments.vue')
+const BillingReports = () => import('../views/billing/Reports.vue')
 
-import PharmacyDashboard from '../views/pharmacy/Dashboard.vue'
-import PharmacyPOS from '../views/pharmacy/POS.vue'
-import PharmacyMedicines from '../views/pharmacy/Medicines.vue'
-import PharmacyCategories from '../views/pharmacy/Categories.vue'
-import PharmacySuppliers from '../views/pharmacy/Suppliers.vue'
-import PharmacyPrescriptions from '../views/pharmacy/Prescriptions.vue'
-import PharmacySales from '../views/pharmacy/Sales.vue'
-import PharmacyStock from '../views/pharmacy/Stock.vue'
-import PharmacyReports from '../views/pharmacy/Reports.vue'
+// Super admin
+const SuperDashboard = () => import('../views/super-admin/Dashboard.vue')
+const SuperUsers = () => import('../views/super-admin/Users.vue')
+const SuperRoles = () => import('../views/super-admin/Roles.vue')
+const SuperPermissions = () => import('../views/super-admin/Permissions.vue')
+const SuperSystemSettings = () => import('../views/super-admin/SystemSettings.vue')
+const SuperHospitalSettings = () => import('../views/super-admin/HospitalSettings.vue')
+const SuperAuditLogs = () => import('../views/super-admin/AuditLogs.vue')
+const SuperBackup = () => import('../views/super-admin/Backup.vue')
+const SuperReports = () => import('../views/super-admin/Reports.vue')
 
-import ReceptionDashboard from '../views/receptionist/Dashboard.vue'
-import ReceptionAppointments from '../views/receptionist/Appointments.vue'
-import ReceptionPatientRegistration from '../views/receptionist/PatientRegistration.vue'
-import ReceptionQueue from '../views/receptionist/Queue.vue'
+// Doctor
+const DoctorDashboard = () => import('../views/doctor/Dashboard.vue')
+const DoctorAppointments = () => import('../views/doctor/Appointments.vue')
+const DoctorDiagnosis = () => import('../views/doctor/Diagnosis.vue')
+const DoctorPatients = () => import('../views/doctor/Patients.vue')
+const DoctorMedicalRecords = () => import('../views/doctor/MedicalRecords.vue')
+const DoctorPrescriptions = () => import('../views/doctor/Prescriptions.vue')
+
+// Nurse
+const NurseDashboard = () => import('../views/nurse/Dashboard.vue')
+const NursePatients = () => import('../views/nurse/Patients.vue')
+const NurseVitalSigns = () => import('../views/nurse/VitalSigns.vue')
+
+// Patient
+const PatientDashboard = () => import('../views/patient/Dashboard.vue')
+const PatientAppointments = () => import('../views/patient/Appointments.vue')
+const PatientBookAppointment = () => import('../views/patient/BookAppointment.vue')
+const PatientBills = () => import('../views/patient/Bills.vue')
+const PatientLabResults = () => import('../views/patient/LabResults.vue')
+const PatientMedicalHistory = () => import('../views/patient/MedicalHistory.vue')
+const PatientPrescriptions = () => import('../views/patient/Prescriptions.vue')
+const PatientProfile = () => import('../views/patient/Profile.vue')
+const PatientQueue = () => import('../views/patient/Queue.vue')
+
+// Pharmacy
+const PharmacyDashboard = () => import('../views/pharmacy/Dashboard.vue')
+const PharmacyPOS = () => import('../views/pharmacy/POS.vue')
+const PharmacyMedicines = () => import('../views/pharmacy/Medicines.vue')
+const PharmacyCategories = () => import('../views/pharmacy/Categories.vue')
+const PharmacySuppliers = () => import('../views/pharmacy/Suppliers.vue')
+const PharmacyPrescriptions = () => import('../views/pharmacy/Prescriptions.vue')
+const PharmacySales = () => import('../views/pharmacy/Sales.vue')
+const PharmacyStock = () => import('../views/pharmacy/Stock.vue')
+const PharmacyReports = () => import('../views/pharmacy/Reports.vue')
+
+// Receptionist
+const ReceptionDashboard = () => import('../views/receptionist/Dashboard.vue')
+const ReceptionAppointments = () => import('../views/receptionist/Appointments.vue')
+const ReceptionPatientRegistration = () => import('../views/receptionist/PatientRegistration.vue')
+const ReceptionQueue = () => import('../views/receptionist/Queue.vue')
+
+const publicPages = ['/login', '/forgot-password', '/register', '/reset-password']
+
+const allowedRouteForRole = (role, path) => {
+  const normalized = normalizeRole(role)
+  if (path.startsWith('/admin')) return ['admin', 'super-admin'].includes(normalized)
+  if (path.startsWith('/super-admin')) return normalized === 'super-admin'
+  if (path.startsWith('/doctor')) return normalized === 'doctor'
+  if (path.startsWith('/nurse')) return normalized === 'nurse'
+  if (path.startsWith('/pharmacy')) return ['pharmacy', 'admin', 'super-admin'].includes(normalized)
+  if (path.startsWith('/receptionist')) return ['receptionist', 'admin', 'super-admin'].includes(normalized)
+  if (path.startsWith('/patient')) return normalized === 'patient'
+  return true
+}
 
 const routes = [
   {
@@ -72,31 +119,32 @@ const routes = [
     component: DashboardLayout,
     children: [
       { path: '', redirect: '/admin/dashboard' },
-      { path: 'dashboard', name: 'admin-dashboard', component: Dashboard },
-      { path: 'patients', name: 'admin-patients', component: Patients },
-      { path: 'doctors', name: 'admin-doctors', component: Doctors },
-      { path: 'departments', name: 'admin-departments', component: Departments },
-      { path: 'appointments', name: 'admin-appointments', component: Appointments },
-      { path: 'records', name: 'admin-records', component: Records },
-      { path: 'pharmacy', name: 'admin-pharmacy', component: Pharmacy },
-      { path: 'laboratory', name: 'admin-laboratory', component: Laboratory },
-      { path: 'queue', name: 'admin-queue', component: Queue },
-      { path: 'billing', name: 'admin-billing', component: Billing },
+      { path: 'dashboard', name: 'admin-dashboard', component: AdminDashboard },
+      { path: 'patients', name: 'admin-patients', component: AdminPatients },
+      { path: 'doctors', name: 'admin-doctors', component: AdminDoctors },
+      { path: 'departments', name: 'admin-departments', component: AdminDepartments },
+      { path: 'appointments', name: 'admin-appointments', component: AdminAppointments },
+      { path: 'records', name: 'admin-records', component: AdminRecords },
+      { path: 'pharmacy', name: 'admin-pharmacy', component: AdminPharmacy },
+      { path: 'laboratory', name: 'admin-laboratory', component: AdminLaboratory },
+      { path: 'queue', name: 'admin-queue', component: AdminQueue },
+      { path: 'billing', name: 'admin-billing', component: AdminBilling },
       { path: 'billing/dashboard', name: 'billing-dashboard', component: BillingDashboard },
       { path: 'billing/invoices', name: 'billing-invoices', component: BillingInvoices },
       { path: 'billing/payments', name: 'billing-payments', component: BillingPayments },
       { path: 'billing/reports', name: 'billing-reports', component: BillingReports },
-      { path: 'reports', name: 'admin-reports', component: Reports },
-      { path: 'notifications', name: 'admin-notifications', component: Notifications },
-      { path: 'users', name: 'admin-users', component: Users },
-      { path: 'roles', name: 'admin-roles', component: Roles },
-      { path: 'permissions', name: 'admin-permissions', component: Permissions },
-      { path: 'settings', name: 'admin-settings', component: Settings },
-      { path: 'profile', name: 'admin-profile', component: Profile },
+      { path: 'reports', name: 'admin-reports', component: AdminReports },
+      { path: 'notifications', name: 'admin-notifications', component: AdminNotifications },
+      { path: 'users', name: 'admin-users', component: AdminUsers },
+      { path: 'roles', name: 'admin-roles', component: AdminRoles },
+      { path: 'permissions', name: 'admin-permissions', component: AdminPermissions },
+      { path: 'settings', name: 'admin-settings', component: AdminSettings },
+      { path: 'profile', name: 'admin-profile', component: AdminProfile },
     ],
   },
   {
     path: '/super-admin',
+    alias: ['/supperadmin'],
     component: DashboardLayout,
     children: [
       { path: '', redirect: '/super-admin/dashboard' },
@@ -109,6 +157,45 @@ const routes = [
       { path: 'audit-logs', name: 'super-admin-audit-logs', component: SuperAuditLogs },
       { path: 'backup', name: 'super-admin-backup', component: SuperBackup },
       { path: 'reports', name: 'super-admin-reports', component: SuperReports },
+    ],
+  },
+  {
+    path: '/doctor',
+    component: DashboardLayout,
+    children: [
+      { path: '', redirect: '/doctor/dashboard' },
+      { path: 'dashboard', name: 'doctor-dashboard', component: DoctorDashboard },
+      { path: 'appointments', name: 'doctor-appointments', component: DoctorAppointments },
+      { path: 'patients', name: 'doctor-patients', component: DoctorPatients },
+      { path: 'diagnosis', name: 'doctor-diagnosis', component: DoctorDiagnosis },
+      { path: 'records', name: 'doctor-records', component: DoctorMedicalRecords },
+      { path: 'prescriptions', name: 'doctor-prescriptions', component: DoctorPrescriptions },
+    ],
+  },
+  {
+    path: '/nurse',
+    component: DashboardLayout,
+    children: [
+      { path: '', redirect: '/nurse/dashboard' },
+      { path: 'dashboard', name: 'nurse-dashboard', component: NurseDashboard },
+      { path: 'patients', name: 'nurse-patients', component: NursePatients },
+      { path: 'vital-signs', name: 'nurse-vital-signs', component: NurseVitalSigns },
+    ],
+  },
+  {
+    path: '/patient',
+    component: DashboardLayout,
+    children: [
+      { path: '', redirect: '/patient/dashboard' },
+      { path: 'dashboard', name: 'patient-dashboard', component: PatientDashboard },
+      { path: 'appointments', name: 'patient-appointments', component: PatientAppointments },
+      { path: 'book-appointment', name: 'patient-book-appointment', component: PatientBookAppointment },
+      { path: 'bills', name: 'patient-bills', component: PatientBills },
+      { path: 'lab-results', name: 'patient-lab-results', component: PatientLabResults },
+      { path: 'history', name: 'patient-history', component: PatientMedicalHistory },
+      { path: 'prescriptions', name: 'patient-prescriptions', component: PatientPrescriptions },
+      { path: 'profile', name: 'patient-profile', component: PatientProfile },
+      { path: 'queue', name: 'patient-queue', component: PatientQueue },
     ],
   },
   {
@@ -147,6 +234,25 @@ const router = createRouter({
   scrollBehavior() {
     return { top: 0 }
   },
+})
+
+router.beforeEach((to, _from, next) => {
+  const auth = useAuthStore()
+  const isPublicPage = publicPages.includes(to.path)
+
+  if (!auth.isAuthenticated && !isPublicPage) {
+    return next('/login')
+  }
+
+  if (auth.isAuthenticated && isPublicPage) {
+    return next(getDashboardRouteForRole(auth.user?.role || 'admin'))
+  }
+
+  if (auth.isAuthenticated && !allowedRouteForRole(auth.user?.role, to.path)) {
+    return next(getDashboardRouteForRole(auth.user?.role || 'admin'))
+  }
+
+  next()
 })
 
 export default router

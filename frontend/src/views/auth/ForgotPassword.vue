@@ -1,17 +1,5 @@
 <template>
   <div class="auth-card">
-    <transition name="toast">
-      <div
-        v-if="toast.show"
-        class="toast-custom"
-        :class="toast.type === 'success' ? 'toast-success' : 'toast-error'"
-        role="alert"
-      >
-        <i :class="toast.type === 'success' ? 'bi bi-check-circle-fill' : 'bi bi-exclamation-triangle-fill'"></i>
-        <span>{{ toast.message }}</span>
-      </div>
-    </transition>
-
     <!-- Brand -->
     <div class="brand">
       <div class="brand-logo">
@@ -22,8 +10,8 @@
     </div>
 
     <!-- Heading -->
-    <h2 class="forgot-heading">Forgot Password?</h2>
-    <p class="forgot-sub">Enter your email and we'll send you a password reset link.</p>
+    <h2 class="auth-heading">Forgot Password?</h2>
+    <p class="auth-sub">Enter your email and we'll send you a password reset link.</p>
 
     <!-- Form -->
     <form @submit.prevent="handleSubmit" novalidate>
@@ -40,22 +28,22 @@
           @input="onInput('email')"
         />
         <label for="email">Email Address</label>
-        <i class="bi bi-envelope input-icon"></i>
-        <div v-if="touched.email && errors.email" class="invalid-feedback-custom">
-          <i class="bi bi-exclamation-circle"></i> {{ errors.email }}
+        <i class="bi bi-envelope input-icon" aria-hidden="true"></i>
+        <div v-if="touched.email && errors.email" class="invalid-feedback">
+          <i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.email }}
         </div>
       </div>
 
-      <button type="submit" class="btn-auth" :disabled="loading">
-        <span v-if="loading" class="spinner"></span>
-        <template v-else><i class="bi bi-send"></i> Send Reset Link</template>
+      <button type="submit" class="btn btn-primary btn-auth" :disabled="loading">
+        <span v-if="loading" class="btn-spinner" aria-hidden="true"></span>
+        <template v-else><i class="bi bi-send" aria-hidden="true"></i> Send Reset Link</template>
       </button>
     </form>
 
     <!-- Back to Login -->
     <div class="back-link">
       <RouterLink to="/login">
-        <i class="bi bi-arrow-left"></i> Back to Login
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Login
       </RouterLink>
     </div>
   </div>
@@ -64,26 +52,17 @@
 <script setup>
 import { ref, reactive } from 'vue'
 import { RouterLink } from 'vue-router'
+import { useToast } from 'vue-toastification'
 import logo from '../../assets/logo.png'
 
+const toast = useToast()
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const form = reactive({ email: '' })
 const errors = reactive({ email: '' })
 const touched = reactive({ email: false })
 
-const toast = reactive({ show: false, type: 'success', message: '' })
-let toastTimer = null
-
 const loading = ref(false)
-
-function showToast(message, type = 'success') {
-  clearTimeout(toastTimer)
-  toast.message = message
-  toast.type = type
-  toast.show = true
-  toastTimer = setTimeout(() => (toast.show = false), 4000)
-}
 
 function validateField(field) {
   if (field === 'email') {
@@ -109,7 +88,7 @@ function validateAll() {
 }
 
 async function mockSendReset() {
-  await new Promise((resolve) => setTimeout(resolve, 1400))
+  await new Promise((resolve) => setTimeout(resolve, 1100))
 }
 
 async function handleSubmit() {
@@ -119,11 +98,11 @@ async function handleSubmit() {
   loading.value = true
   try {
     await mockSendReset()
-    showToast('Password reset link sent to your email!', 'success')
+    toast.success('Password reset link sent to your email!')
     form.email = ''
     touched.email = false
   } catch (e) {
-    showToast('Something went wrong. Please try again.', 'error')
+    toast.error('Something went wrong. Please try again.')
   } finally {
     loading.value = false
   }
@@ -132,11 +111,11 @@ async function handleSubmit() {
 
 <style scoped>
 .auth-card {
-  background: #ffffff;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  padding: 2.5rem 2rem 2rem;
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 2.25rem 2rem 1.75rem;
+  border: 1px solid var(--border);
 }
 
 /* ── Brand ── */
@@ -145,20 +124,20 @@ async function handleSubmit() {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
   margin-bottom: 1.5rem;
 }
 
 .brand-logo {
-  width: 76px;
-  height: 76px;
+  width: 64px;
+  height: 64px;
   background: #ffffff;
-  border: 1px solid var(--gray-200);
-  border-radius: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.18);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.16);
   overflow: hidden;
   margin-bottom: 0.35rem;
 }
@@ -167,15 +146,15 @@ async function handleSubmit() {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  padding: 10px;
+  padding: 8px;
 }
 
 .brand-name {
   font-weight: 700;
-  font-size: 1.5rem;
+  font-size: 22px;
   letter-spacing: -0.02em;
-  color: var(--navy);
-  line-height: 1.1;
+  color: var(--text-strong);
+  line-height: 1.15;
 }
 
 .brand-name span {
@@ -183,54 +162,50 @@ async function handleSubmit() {
 }
 
 .brand-tagline {
-  font-size: 0.8rem;
+  font-size: 13px;
   font-weight: 400;
-  color: var(--gray-500);
+  color: var(--text-muted);
 }
 
 /* ── Heading ── */
-.forgot-heading {
+.auth-heading {
   font-weight: 700;
-  font-size: 1.5rem;
-  letter-spacing: -0.02em;
-  color: var(--navy);
+  font-size: 19px;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
   text-align: center;
-  margin-bottom: 0.25rem;
 }
 
-.forgot-sub {
-  color: var(--gray-500);
-  font-size: 0.95rem;
+.auth-sub {
+  color: var(--text-secondary);
+  font-size: 13.5px;
   text-align: center;
-  margin-bottom: 1.75rem;
+  margin: 4px 0 1.4rem;
   line-height: 1.5;
 }
 
 /* ── Floating label form ── */
 .form-floating-custom {
   position: relative;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.1rem;
 }
 
 .form-floating-custom .form-control {
-  height: 56px;
+  height: 46px;
   width: 100%;
-  padding: 1.5rem 2.75rem 0.5rem 1rem;
-  border: 1.5px solid var(--gray-200);
-  border-radius: 12px;
-  font-size: 0.95rem;
-  font-weight: 450;
+  padding: 1.15rem 2.6rem 0.3rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
   background: var(--gray-50);
-  color: var(--gray-800);
+  color: var(--text-strong);
   transition: border var(--transition), box-shadow var(--transition), background var(--transition);
-  box-shadow: var(--shadow-input);
 }
 
 .form-floating-custom .form-control:focus {
   border-color: var(--primary);
-  background: #ffffff;
-  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.12), var(--shadow-input);
-  outline: none;
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 
 .form-floating-custom .form-control::placeholder {
@@ -238,38 +213,39 @@ async function handleSubmit() {
 }
 
 .form-floating-custom .form-control.is-invalid {
-  border-color: #dc3545;
-  box-shadow: 0 0 0 4px rgba(220, 53, 69, 0.10);
+  border-color: var(--danger);
+}
+
+.form-floating-custom .form-control.is-invalid:focus {
+  box-shadow: 0 0 0 3px var(--danger-soft);
 }
 
 .form-floating-custom label {
   position: absolute;
-  left: 1rem;
+  left: 0.9rem;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.95rem;
-  font-weight: 450;
+  font-size: 14px;
   color: var(--gray-400);
   pointer-events: none;
   transition: all var(--transition);
-  transform-origin: left center;
 }
 
 .form-floating-custom .form-control:focus ~ label,
 .form-floating-custom .form-control:not(:placeholder-shown) ~ label {
-  top: 0.6rem;
-  transform: translateY(0) scale(0.78);
+  top: 0.45rem;
+  transform: translateY(0) scale(0.8);
   color: var(--primary);
   font-weight: 500;
 }
 
 .form-floating-custom .input-icon {
   position: absolute;
-  right: 1rem;
+  right: 0.9rem;
   top: 50%;
   transform: translateY(-50%);
   color: var(--gray-400);
-  font-size: 1.1rem;
+  font-size: 1rem;
   pointer-events: none;
   transition: color var(--transition);
 }
@@ -278,79 +254,24 @@ async function handleSubmit() {
   color: var(--primary);
 }
 
-.invalid-feedback-custom {
-  font-size: 0.8rem;
-  color: #dc3545;
-  margin-top: 0.35rem;
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.invalid-feedback-custom i {
-  font-size: 0.9rem;
-}
-
-/* ── Primary button ── */
+/* ── Button ── */
 .btn-auth {
   width: 100%;
-  height: 54px;
-  border: none;
-  border-radius: 12px;
-  background: var(--primary);
-  color: #fff;
-  font-weight: 600;
-  font-size: 1rem;
-  letter-spacing: 0.2px;
-  transition: all var(--transition);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.6rem;
-  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.30);
-  position: relative;
-  overflow: hidden;
-}
-
-.btn-auth:hover:not(:disabled) {
-  background: var(--primary-dark);
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px rgba(37, 99, 235, 0.35);
-}
-
-.btn-auth:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.btn-auth:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
-}
-
-.btn-auth .spinner {
-  width: 22px;
-  height: 22px;
-  border: 2.5px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
+  height: 44px;
+  font-size: 14.5px;
+  border-radius: 10px;
 }
 
 /* ── Back link ── */
 .back-link {
   text-align: center;
-  margin-top: 1.5rem;
+  margin-top: 1.4rem;
 }
 
 .back-link a {
-  color: var(--gray-500);
+  color: var(--text-secondary);
   font-weight: 500;
-  font-size: 0.95rem;
+  font-size: 14px;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -362,136 +283,25 @@ async function handleSubmit() {
   color: var(--primary);
 }
 
-/* ── Toast ── */
-.toast-custom {
-  position: fixed;
-  top: 1.25rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1080;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.8rem 1.1rem;
-  border-radius: 12px;
-  font-size: 0.92rem;
-  font-weight: 500;
-  max-width: calc(100% - 2rem);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
-  color: #fff;
-}
-
-.toast-success {
-  background: #16a34a;
-}
-
-.toast-error {
-  background: #dc2626;
-}
-
-.toast-custom i {
-  font-size: 1.15rem;
-}
-
-.toast-enter-active,
-.toast-leave-active {
-  transition: all 0.3s ease;
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateX(-50%) translateY(-12px);
-}
-
 /* ── Responsive ── */
 @media (max-width: 480px) {
   .auth-card {
     padding: 1.75rem 1.25rem 1.5rem;
+    border-radius: var(--radius);
+  }
+
+  .brand-logo {
+    width: 56px;
+    height: 56px;
     border-radius: 14px;
   }
 
-  .brand-logo {
-    width: 64px;
-    height: 64px;
-    border-radius: 18px;
-  }
-
   .brand-name {
-    font-size: 1.3rem;
+    font-size: 20px;
   }
 
-  .forgot-heading {
-    font-size: 1.3rem;
-  }
-
-  .forgot-sub {
-    font-size: 0.85rem;
-  }
-
-  .form-floating-custom .form-control {
-    height: 52px;
-    font-size: 0.9rem;
-  }
-
-  .btn-primary {
-    height: 50px;
-    font-size: 0.95rem;
-  }
-}
-
-/* ── Dark mode ── */
-@media (prefers-color-scheme: dark) {
-  .auth-card {
-    background: #1e293b;
-    border-color: rgba(255, 255, 255, 0.06);
-  }
-
-  .brand-logo {
-    background: #ffffff;
-  }
-
-  .brand-name {
-    color: #f1f5f9;
-  }
-
-  .forgot-heading {
-    color: #f1f5f9;
-  }
-
-  .forgot-sub {
-    color: #94a3b8;
-  }
-
-  .form-floating-custom .form-control {
-    background: #0f172a;
-    border-color: #334155;
-    color: #e2e8f0;
-  }
-
-  .form-floating-custom .form-control:focus {
-    background: #1e293b;
-    border-color: var(--primary);
-  }
-
-  .form-floating-custom label {
-    color: #64748b;
-  }
-
-  .back-link a {
-    color: #94a3b8;
-  }
-
-  .back-link a:hover {
-    color: var(--primary);
-  }
-
-  .form-floating-custom .input-icon {
-    color: #475569;
-  }
-
-  .form-floating-custom .form-control:focus ~ .input-icon {
-    color: var(--primary);
+  .auth-heading {
+    font-size: 17px;
   }
 }
 </style>

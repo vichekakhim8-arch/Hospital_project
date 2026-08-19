@@ -1,43 +1,30 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Reports</h1>
-        <p class="page-subtitle">Hospital operations, patient outcomes, and financial performance.</p>
-      </div>
-      <div class="page-actions">
-        <select class="form-select" aria-label="Report filter">
+    <PageHeader title="Reports" subtitle="Hospital operations, patient outcomes, and financial performance.">
+      <template #actions>
+        <select class="form-select" v-model="range" aria-label="Report period" style="width: auto">
           <option>This Month</option>
           <option>This Quarter</option>
           <option>This Year</option>
         </select>
-        <button class="btn btn-primary"><i class="bi bi-download"></i> Export</button>
-      </div>
-    </div>
+        <button class="btn btn-primary" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
+        </button>
+      </template>
+    </PageHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card" v-for="stat in stats" :key="stat.label">
-        <div class="stat-icon" :style="{ background: stat.color }">
-          <i :class="stat.icon"></i>
-        </div>
-        <div class="stat-body">
-          <span class="stat-value">{{ stat.value }}</span>
-          <span class="stat-label">{{ stat.label }}</span>
-          <span class="stat-change" :class="stat.trend > 0 ? 'positive' : 'negative'">
-            <i :class="stat.trend > 0 ? 'bi bi-arrow-up' : 'bi bi-arrow-down'"></i>
-            {{ Math.abs(stat.trend) }}%
-          </span>
-        </div>
-      </div>
-    </div>
+    <!-- Stat strip -->
+    <DraggableStatGrid :cards="metricCards" storage-key="admin-reports-card-order" />
 
+    <!-- Charts -->
     <div class="content-grid two-col">
       <div class="card card-pad">
         <div class="card-head compact">
           <h3>Revenue Trend</h3>
           <span class="chip success">+14.2%</span>
         </div>
-        <div class="bar-chart">
+        <div class="bar-chart" role="img" aria-label="Monthly revenue trend bar chart">
           <div v-for="(bar, index) in trend" :key="index" class="bar-wrapper">
             <div class="bar" :style="{ height: bar + '%' }"></div>
             <span class="bar-label">{{ labels[index] }}</span>
@@ -62,6 +49,7 @@
       </div>
     </div>
 
+    <!-- Quick reports -->
     <div class="card card-pad">
       <div class="card-head compact">
         <h3>Quick Reports</h3>
@@ -69,25 +57,10 @@
       </div>
 
       <div class="report-grid">
-        <button class="report-card" type="button">
-          <i class="bi bi-people-fill"></i>
-          <span class="report-title">Patient Report</span>
-          <small>Demographics & visit analytics</small>
-        </button>
-        <button class="report-card" type="button">
-          <i class="bi bi-cash-stack"></i>
-          <span class="report-title">Financial Report</span>
-          <small>Revenue, invoices & collections</small>
-        </button>
-        <button class="report-card" type="button">
-          <i class="bi bi-capsule"></i>
-          <span class="report-title">Pharmacy Report</span>
-          <small>Inventory, sales & restocks</small>
-        </button>
-        <button class="report-card" type="button">
-          <i class="bi bi-clipboard2-pulse"></i>
-          <span class="report-title">Clinical Report</span>
-          <small>Outcomes & department metrics</small>
+        <button v-for="report in quickReports" :key="report.title" class="report-card" type="button" @click="generateReport(report.title)">
+          <i :class="report.icon" aria-hidden="true"></i>
+          <span class="report-title">{{ report.title }}</span>
+          <small>{{ report.desc }}</small>
         </button>
       </div>
     </div>
@@ -95,7 +68,14 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import { useToast } from 'vue-toastification'
+import PageHeader from '../../components/common/PageHeader.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+
+const toast = useToast()
+
+const range = ref('This Month')
 
 const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug']
 const trend = [46, 58, 52, 66, 71, 80, 74, 92]
@@ -114,6 +94,33 @@ const departments = ref([
   { name: 'Pediatrics', value: 91, color: '#f59e0b' },
   { name: 'Oncology', value: 76, color: '#ef4444' },
 ])
+
+const quickReports = [
+  { title: 'Patient Report', desc: 'Demographics & visit analytics', icon: 'bi bi-people-fill' },
+  { title: 'Financial Report', desc: 'Revenue, invoices & collections', icon: 'bi bi-cash-stack' },
+  { title: 'Pharmacy Report', desc: 'Inventory, sales & restocks', icon: 'bi bi-capsule' },
+  { title: 'Clinical Report', desc: 'Outcomes & department metrics', icon: 'bi bi-clipboard2-pulse' },
+]
+
+const metricCards = computed(() =>
+  stats.value.map((stat) => ({
+    id: stat.label.toLowerCase().replace(/\s+/g, '-'),
+    label: stat.label,
+    value: stat.value,
+    icon: stat.icon,
+    color: stat.color,
+    change: `${Math.abs(stat.trend)}% vs last ${range.value.toLowerCase()}`,
+    trend: stat.trend > 0 ? 'up' : 'down',
+  }))
+)
+
+const handleExport = () => {
+  toast.info(`Exporting ${range.value} report…`)
+}
+
+const generateReport = (title) => {
+  toast.info(`Generating ${title}…`)
+}
 </script>
 
 <style scoped>
@@ -121,87 +128,11 @@ const departments = ref([
   padding-bottom: 1.5rem;
 }
 
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.stat-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  padding: 1rem 1.1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  box-shadow: var(--shadow-sm);
-}
-
-.stat-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 1.2rem;
-}
-
-.stat-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.stat-value {
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: var(--text-strong);
-}
-
-.stat-label {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.stat-change {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  font-size: 0.7rem;
-  font-weight: 700;
-}
-
-.stat-change.positive {
-  color: var(--success);
-}
-
-.stat-change.negative {
-  color: var(--danger);
-}
-
 .content-grid {
   display: grid;
-  gap: 1.25rem;
-  margin-bottom: 1.5rem;
-}
-
-.two-col {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
-}
-
-.card-pad {
-  padding: 1.25rem;
+  gap: 1rem;
+  margin-bottom: 1rem;
 }
 
 .card-head {
@@ -212,49 +143,45 @@ const departments = ref([
   margin-bottom: 1rem;
 }
 
-.card-head.compact {
-  margin-bottom: 1.1rem;
-}
-
 .card-head h3 {
   margin: 0;
-  font-size: 1.04rem;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
   color: var(--text-strong);
 }
 
 .sub {
   color: var(--text-muted);
-  font-size: 0.76rem;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.72rem;
-  font-weight: 700;
+  border-radius: 50px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .chip.success {
-  background: rgba(16, 185, 129, 0.12);
-  color: var(--success);
+  background: var(--success-soft);
+  color: var(--success-dark);
 }
 
 .chip.neutral {
-  background: rgba(42, 125, 225, 0.12);
-  color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
 }
 
 .bar-chart {
-  height: 210px;
+  height: 200px;
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
   align-items: end;
-  gap: 0.75rem;
+  gap: 0.6rem;
   padding: 1rem 0.25rem 0.1rem;
 }
 
@@ -269,21 +196,21 @@ const departments = ref([
 
 .bar {
   width: 100%;
-  max-width: 32px;
-  border-radius: 12px 12px 0 0;
-  background: linear-gradient(180deg, rgba(42, 125, 225, 0.9), rgba(42, 125, 225, 0.45));
-  min-height: 18px;
+  max-width: 30px;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.9), rgba(37, 99, 235, 0.45));
+  min-height: 16px;
 }
 
 .bar-label {
-  font-size: 0.7rem;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
 .department-list {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.8rem;
 }
 
 .department-item {
@@ -294,15 +221,15 @@ const departments = ref([
 }
 
 .dept-name {
-  font-size: 0.83rem;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-strong);
 }
 
 .dept-bar-track {
   width: 100%;
-  height: 9px;
-  border-radius: 999px;
+  height: 8px;
+  border-radius: 50px;
   overflow: hidden;
   background: var(--gray-200);
 }
@@ -313,9 +240,10 @@ const departments = ref([
 }
 
 .dept-value {
-  min-width: 40px;
+  min-width: 38px;
   text-align: right;
-  font-weight: 700;
+  font-weight: 600;
+  font-size: 13px;
   color: var(--text-strong);
 }
 
@@ -327,67 +255,51 @@ const departments = ref([
 
 .report-card {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   background: linear-gradient(180deg, var(--surface), var(--gray-50));
   padding: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.5rem;
   text-align: left;
   cursor: pointer;
   transition: all var(--transition);
 }
 
 .report-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-card);
-  border-color: var(--primary-soft);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+  border-color: var(--primary-soft-2);
 }
 
 .report-card i {
-  font-size: 1.4rem;
+  font-size: 1.3rem;
   color: var(--primary);
 }
 
 .report-title {
-  font-size: 1rem;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-strong);
 }
 
 .report-card small {
+  font-size: 12px;
   color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.form-select {
-  min-width: 150px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.65rem 0.8rem;
-  color: var(--text-strong);
-  font-family: inherit;
+  line-height: 1.45;
 }
 
 @media (max-width: 980px) {
-  .two-col,
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+
   .report-grid {
     grid-template-columns: 1fr 1fr;
   }
 }
 
-@media (max-width: 720px) {
-  .page-header {
-    align-items: flex-start;
-  }
-
-  .page-actions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .two-col,
+@media (max-width: 560px) {
   .report-grid,
   .department-item {
     grid-template-columns: 1fr;
@@ -399,4 +311,3 @@ const departments = ref([
   }
 }
 </style>
-

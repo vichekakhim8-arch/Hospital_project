@@ -36,28 +36,38 @@ defineProps({
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.receipt-head h3 {
+  font-size: 15px;
 }
 
 .eyebrow {
-  margin: 0 0 0.2rem;
-  font-size: 0.7rem;
+  margin: 0 0 2px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
+  font-weight: 600;
 }
 
 .receipt-body {
   display: grid;
-  gap: 0.55rem;
+  gap: 0.4rem;
 }
 
 .row {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.55rem 0;
+  padding: 0.45rem 0;
   border-bottom: 1px dashed var(--border);
+  font-size: 13.5px;
+}
+
+.row:last-child {
+  border-bottom: none;
 }
 
 .row span {

@@ -1,50 +1,29 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Reception Dashboard</h1>
-        <p class="page-subtitle">Front-desk overview for {{ todayStr }}.</p>
-      </div>
-      <div class="page-actions">
-        <router-link to="/receptionist/patient-registration" class="btn btn-outline"><i class="bi bi-person-plus"></i> Register Patient</router-link>
-        <router-link to="/receptionist/appointments" class="btn btn-primary"><i class="bi bi-calendar-plus"></i> New Appointment</router-link>
-      </div>
-    </div>
+    <DashboardHeader :title="greeting" :subtitle="subtitle">
+      <template #center>
+        <TimeRangeFilter v-model="selectedRange" />
+      </template>
+      <template #actions>
+        <router-link to="/receptionist/patient-registration" class="btn btn-outline"><i class="bi bi-person-plus" aria-hidden="true"></i> Register Patient</router-link>
+        <router-link to="/receptionist/appointments" class="btn btn-primary"><i class="bi bi-calendar-plus" aria-hidden="true"></i> New Appointment</router-link>
+      </template>
+    </DashboardHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--primary)"><i class="bi bi-calendar-check"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ todays.length }}</span>
-          <span class="stat-label">Appointments today</span>
-          <span class="stat-change up"><i class="bi bi-arrow-up-short"></i> {{ waiting }} waiting</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--success)"><i class="bi bi-people"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ reception.patients.length }}</span>
-          <span class="stat-label">Registered patients</span>
-          <span class="stat-change up"><i class="bi bi-person-plus"></i> active</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--warning)"><i class="bi bi-hourglass-split"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ queueWaiting }}</span>
-          <span class="stat-label">In queue</span>
-          <span class="stat-change down"><i class="bi bi-clock"></i> {{ avgWait }} min avg</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--purple)"><i class="bi bi-clipboard-check"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ completedToday }}</span>
-          <span class="stat-label">Completed today</span>
-          <span class="stat-change up"><i class="bi bi-check2-all"></i> on track</span>
-        </div>
-      </div>
-    </div>
+    <DashboardToolbar
+      v-model:search="searchQuery"
+      v-model:category="activeCategory"
+      :categories="categories"
+      v-model:view="gridView"
+      view-storage-key="receptionist-dashboard-view"
+    />
+
+    <DraggableStatGrid
+      :cards="filteredCards"
+      storage-key="receptionist-dashboard-card-order"
+      :view="gridView"
+      :search="searchQuery"
+    />
 
     <div class="split-2">
       <div class="card">
@@ -62,7 +41,7 @@
             </div>
             <span class="badge" :class="statusBadge(a.status)">{{ statusLabel(a.status) }}</span>
           </div>
-          <div v-if="!todays.length" class="empty-state"><i class="bi bi-calendar-x"></i><p>No appointments scheduled</p></div>
+          <EmptyState v-if="!todays.length" icon="bi bi-calendar-x" title="No appointments scheduled" message="Today's schedule is clear." />
         </div>
       </div>
 
@@ -77,7 +56,7 @@
             <div class="q-mini-info"><div class="strong">{{ q.patient }}</div><div class="muted">{{ q.reason }}</div></div>
             <span class="badge" :class="statusBadge(q.status)">{{ statusLabel(q.status) }}</span>
           </div>
-          <div v-if="!reception.queue.length" class="empty-state"><i class="bi bi-people"></i><p>Queue is empty</p></div>
+          <EmptyState v-if="!reception.queue.length" icon="bi bi-people" title="Queue is empty" message="No patients waiting right now." />
         </div>
       </div>
     </div>
@@ -89,7 +68,7 @@
           <thead><tr><th>Patient</th><th>Gender</th><th>Age</th><th>Phone</th><th>Blood</th><th>Registered</th></tr></thead>
           <tbody>
             <tr v-for="p in reception.patients.slice(0,5)" :key="p.id">
-              <td data-label="Patient"><div class="cell-user"><div class="avatar sm" style="background:var(--primary-gradient)">{{ initials(p.name) }}</div><div class="name">{{ p.name }}</div></div></td>
+              <td data-label="Patient"><div class="cell-user"><div class="avatar sm">{{ initials(p.name) }}</div><div class="name">{{ p.name }}</div></div></td>
               <td data-label="Gender">{{ p.gender }}</td>
               <td data-label="Age">{{ p.age }}</td>
               <td data-label="Phone"><span class="muted">{{ p.phone }}</span></td>
@@ -104,10 +83,34 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useAuthStore } from '../../stores/authStore'
+import { getGreeting, getTodayLabel } from '../../utils/formatters'
+import DashboardHeader from '../../components/common/DashboardHeader.vue'
+import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
+import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { reception, today, statusBadge, statusLabel } from './data.js'
 
-const todayStr = today()
+const auth = useAuthStore()
+
+const greeting = computed(() => getGreeting(auth.user?.name))
+const subtitle = computed(() => `Front-desk overview for ${getTodayLabel()}`)
+
+const selectedRange = ref('This Week')
+
+/* ── Toolbar state (search / category / view) ── */
+const searchQuery = ref('')
+const activeCategory = ref('All')
+const gridView = ref('grid')
+
+const categories = computed(() => ['All', ...new Set(metricCards.value.map((card) => card.group))])
+const filteredCards = computed(() => {
+  if (activeCategory.value === 'All') return metricCards.value
+  return metricCards.value.filter((card) => card.group === activeCategory.value)
+})
+
 const todays = computed(() => reception.appointments.filter((a) => a.date === today()).sort((a, b) => a.time.localeCompare(b.time)))
 const waiting = computed(() => todays.value.filter((a) => a.status === 'waiting' || a.status === 'checked-in').length)
 const completedToday = computed(() => todays.value.filter((a) => a.status === 'completed').length)
@@ -117,6 +120,13 @@ const avgWait = computed(() => {
   return w.length ? Math.round(w.reduce((s, q) => s + q.waited, 0) / w.length) : 0
 })
 const initials = (n) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
+
+const metricCards = computed(() => [
+  { id: 'appointments-today', label: 'Appointments today', value: todays.value.length, icon: 'bi bi-calendar-check', color: 'var(--primary)', change: `${waiting.value} waiting`, group: 'Appointments' },
+  { id: 'registered-patients', label: 'Registered patients', value: reception.patients.length, icon: 'bi bi-people', color: 'var(--success)', change: 'active', group: 'Patients' },
+  { id: 'in-queue', label: 'In queue', value: queueWaiting.value, icon: 'bi bi-hourglass-split', color: 'var(--warning)', change: `${avgWait.value} min avg`, trend: 'down', group: 'Queue' },
+  { id: 'completed-today', label: 'Completed today', value: completedToday.value, icon: 'bi bi-clipboard-check', color: 'var(--purple)', change: 'on track', group: 'Appointments' },
+])
 </script>
 
 <style scoped>

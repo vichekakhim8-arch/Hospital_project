@@ -1,50 +1,29 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Pharmacy Dashboard</h1>
-        <p class="page-subtitle">Inventory health, sales and dispensing at a glance.</p>
-      </div>
-      <div class="page-actions">
-        <router-link to="/pharmacy/pos" class="btn btn-primary"><i class="bi bi-cash-register"></i> Open POS</router-link>
-        <router-link to="/pharmacy/stock" class="btn btn-outline"><i class="bi bi-box-arrow-in-down"></i> Restock</router-link>
-      </div>
-    </div>
+    <DashboardHeader :title="greeting" :subtitle="subtitle">
+      <template #center>
+        <TimeRangeFilter v-model="selectedRange" />
+      </template>
+      <template #actions>
+        <router-link to="/pharmacy/stock" class="btn btn-outline"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> Restock</router-link>
+        <router-link to="/pharmacy/pos" class="btn btn-primary"><i class="bi bi-cash-register" aria-hidden="true"></i> Open POS</router-link>
+      </template>
+    </DashboardHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--primary)"><i class="bi bi-capsule"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ pharmacy.medicines.length }}</span>
-          <span class="stat-label">Medicine types</span>
-          <span class="stat-change up"><i class="bi bi-arrow-up-short"></i> 4 new</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--success)"><i class="bi bi-check2-circle"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ inStock }}</span>
-          <span class="stat-label">In stock</span>
-          <span class="stat-change up"><i class="bi bi-graph-up-arrow"></i> 92%</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--danger)"><i class="bi bi-exclamation-triangle"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ lowStock }}</span>
-          <span class="stat-label">Low stock alerts</span>
-          <span class="stat-change down"><i class="bi bi-arrow-down-short"></i> needs reorder</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon" style="background:var(--purple)"><i class="bi bi-cash-coin"></i></div>
-        <div class="stat-body">
-          <span class="stat-value">{{ currency(todaySales()) }}</span>
-          <span class="stat-label">Today's sales</span>
-          <span class="stat-change up"><i class="bi bi-arrow-up-short"></i> 12%</span>
-        </div>
-      </div>
-    </div>
+    <DashboardToolbar
+      v-model:search="searchQuery"
+      v-model:category="activeCategory"
+      :categories="categories"
+      v-model:view="gridView"
+      view-storage-key="pharmacy-dashboard-view"
+    />
+
+    <DraggableStatGrid
+      :cards="filteredCards"
+      storage-key="pharmacy-dashboard-card-order"
+      :view="gridView"
+      :search="searchQuery"
+    />
 
     <div class="split-2">
       <div class="card">
@@ -53,16 +32,16 @@
           <router-link to="/pharmacy/medicines" class="btn btn-ghost btn-sm">View all</router-link>
         </div>
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table responsive">
             <thead><tr><th>Medicine</th><th>Category</th><th class="text-right">Stock</th><th class="text-right">Min</th></tr></thead>
             <tbody>
               <tr v-for="m in lowStockList" :key="m.id">
-                <td><div class="cell-user"><div class="avatar sm" :style="{background:catMeta(m.categoryId).color}"><i class="bi" :class="catMeta(m.categoryId).icon"></i></div><div class="name">{{ m.name }}</div></div></td>
-                <td><span class="muted">{{ catName(m.categoryId) }}</span></td>
-                <td class="text-right"><span class="badge badge-danger">{{ m.stock }} {{ m.unit }}</span></td>
-                <td class="text-right muted">{{ m.min }}</td>
+                <td data-label="Medicine"><div class="cell-user"><div class="avatar sm" :style="{background:catMeta(m.categoryId).color}"><i class="bi" :class="catMeta(m.categoryId).icon" aria-hidden="true"></i></div><div class="name">{{ m.name }}</div></div></td>
+                <td data-label="Category"><span class="muted">{{ catName(m.categoryId) }}</span></td>
+                <td data-label="Stock" class="text-right"><span class="badge badge-danger">{{ m.stock }} {{ m.unit }}</span></td>
+                <td data-label="Min" class="text-right muted">{{ m.min }}</td>
               </tr>
-              <tr v-if="!lowStockList.length"><td colspan="4"><div class="empty-state"><i class="bi bi-emoji-smile"></i><p>All stock levels are healthy</p></div></td></tr>
+              <tr v-if="!lowStockList.length"><td colspan="4"><EmptyState icon="bi bi-emoji-smile" title="Stock is healthy" message="All stock levels are above minimum." /></td></tr>
             </tbody>
           </table>
         </div>
@@ -73,10 +52,10 @@
           <div><h3>Inventory value</h3><div class="sub">By purchase cost</div></div>
         </div>
         <div class="dash-donut">
-          <div class="donut" :style="donutStyle"></div>
+          <div class="donut" :style="donutStyle" role="img" aria-label="Inventory value by category"></div>
           <div class="donut-legend">
             <div v-for="c in categoryValues" :key="c.id" class="legend-row">
-              <span class="dot" :style="{background:c.color}"></span>
+              <span class="dot" :style="{background:c.color}" aria-hidden="true"></span>
               <span class="legend-name">{{ c.name }}</span>
               <span class="legend-val">{{ currency(c.value) }}</span>
             </div>
@@ -109,12 +88,52 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { pharmacy, currency, catName, catMeta, lowStockCount, todaySales } from './data.js'
+import { computed, ref } from 'vue'
+import { useAuthStore } from '../../stores/authStore'
+import { getGreeting, getTodayLabel } from '../../utils/formatters'
+import DashboardHeader from '../../components/common/DashboardHeader.vue'
+import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
+import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { pharmacy, currency, catName, catMeta, todaySales } from './data.js'
 
-const lowStock = lowStockCount()
-const inStock = computed(() => pharmacy.medicines.filter((m) => m.stock > m.min).length)
+const auth = useAuthStore()
+
+const greeting = computed(() => getGreeting(auth.user?.name))
+const subtitle = computed(() => `Inventory health, sales and dispensing — ${getTodayLabel()}`)
+
+const selectedRange = ref('This Week')
+
+/* ── Toolbar state (search / category / view) ── */
+const searchQuery = ref('')
+const activeCategory = ref('All')
+const gridView = ref('grid')
+
+const categories = computed(() => ['All', ...new Set(metricCards.value.map((card) => card.group))])
+const filteredCards = computed(() => {
+  if (activeCategory.value === 'All') return metricCards.value
+  return metricCards.value.filter((card) => card.group === activeCategory.value)
+})
+
 const lowStockList = computed(() => pharmacy.medicines.filter((m) => m.stock <= m.min))
+
+const metricCards = computed(() => {
+  const totalSale = pharmacy.sales.reduce((s, x) => s + x.total, 0)
+  const totalPurchase = pharmacy.stock
+    .filter((e) => e.type === 'purchase')
+    .reduce((s, e) => {
+      const med = pharmacy.medicines.find((m) => m.name === e.medicine)
+      return s + e.qty * (med ? med.cost : 0)
+    }, 0)
+
+  return [
+    { id: 'total-sale', label: 'Total Sale', value: currency(totalSale), icon: 'bi bi-cash-coin', color: 'var(--primary)', change: '12%', group: 'Financial Summary' },
+    { id: 'gross-profit', label: 'Gross Profit', value: currency(totalSale * 0.26), icon: 'bi bi-graph-up-arrow', color: 'var(--success)', change: '9%', group: 'Financial Summary' },
+    { id: 'total-purchase', label: 'Total Purchase', value: currency(totalPurchase), icon: 'bi bi-box-seam', color: 'var(--purple)', change: '5%', group: 'Purchase / Due' },
+    { id: 'purchase-due', label: 'Purchase due', value: currency(totalPurchase * 0.29), icon: 'bi bi-hourglass-split', color: 'var(--warning)', change: 'needs pay', trend: 'down', group: 'Purchase / Due' },
+  ]
+})
 
 const categoryValues = computed(() => {
   const map = {}
@@ -147,13 +166,13 @@ const methodBadge = (m) =>
 .dash-donut {
   display: flex;
   align-items: center;
-  gap: 1.5rem;
-  padding: 1.5rem;
+  gap: 1.25rem;
+  padding: 1.25rem;
   flex-wrap: wrap;
 }
 .donut {
-  width: 140px;
-  height: 140px;
+  width: 132px;
+  height: 132px;
   border-radius: 50%;
   flex-shrink: 0;
   position: relative;
@@ -162,19 +181,19 @@ const methodBadge = (m) =>
 .donut::after {
   content: '';
   position: absolute;
-  inset: 28px;
+  inset: 26px;
   background: var(--surface);
   border-radius: 50%;
 }
-.donut-legend { flex: 1; min-width: 180px; }
+.donut-legend { flex: 1; min-width: 170px; }
 .legend-row {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  padding: 0.4rem 0;
-  font-size: 0.85rem;
+  gap: 0.55rem;
+  padding: 0.35rem 0;
+  font-size: 13px;
 }
-.legend-row .dot { width: 12px; height: 12px; border-radius: 4px; }
+.legend-row .dot { width: 10px; height: 10px; border-radius: 3px; }
 .legend-name { flex: 1; }
 .legend-val { font-weight: 700; color: var(--text-strong); }
 </style>

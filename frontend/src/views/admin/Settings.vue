@@ -1,53 +1,58 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Settings</h1>
-        <p class="page-subtitle">Configure system preferences and policies.</p>
-      </div>
-    </div>
+    <PageHeader title="Settings" subtitle="Configure system preferences and policies.">
+      <template #actions>
+        <button class="btn btn-primary" type="button" @click="saveSettings" :disabled="saving">
+          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+          <i v-else class="bi bi-check2" aria-hidden="true"></i>
+          Save Settings
+        </button>
+      </template>
+    </PageHeader>
 
     <div class="card card-pad">
-      <div class="tabs">
+      <div class="tabs" role="tablist" aria-label="Settings sections">
         <button
           v-for="t in tabs"
           :key="t.id"
           class="tab"
           :class="{ active: active === t.id }"
+          role="tab"
+          :aria-selected="active === t.id"
           @click="active = t.id"
         >
-          <i :class="t.icon"></i> {{ t.label }}
+          <i :class="t.icon" aria-hidden="true"></i> {{ t.label }}
         </button>
       </div>
 
       <!-- General -->
       <div v-show="active === 'general'">
         <div class="form-group">
-          <label class="form-label">Hospital Name</label>
-          <input class="form-control" :value="settings.hospitalName" />
+          <label class="form-label" for="s-hospital">Hospital Name</label>
+          <input id="s-hospital" class="form-control" v-model="settings.hospitalName" />
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label">Contact Email</label>
-            <input class="form-control" :value="settings.email" />
+            <label class="form-label" for="s-email">Contact Email</label>
+            <input id="s-email" class="form-control" type="email" v-model="settings.email" />
           </div>
           <div class="form-group">
-            <label class="form-label">Phone</label>
-            <input class="form-control" :value="settings.phone" />
+            <label class="form-label" for="s-phone">Phone</label>
+            <input id="s-phone" class="form-control" v-model="settings.phone" />
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">Address</label>
-          <textarea class="form-control" rows="2" :value="settings.address"></textarea>
+          <label class="form-label" for="s-address">Address</label>
+          <textarea id="s-address" class="form-control" rows="2" v-model="settings.address"></textarea>
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label">Default Language</label>
-            <select class="form-control form-select"><option>English</option><option>Spanish</option><option>French</option></select>
+            <label class="form-label" for="s-language">Default Language</label>
+            <select id="s-language" class="form-control form-select"><option>English</option><option>Spanish</option><option>French</option></select>
           </div>
           <div class="form-group">
-            <label class="form-label">Timezone</label>
-            <select class="form-control form-select"><option>(GMT+0) UTC</option><option>(GMT+1) Lagos</option><option>(GMT+5:30) Mumbai</option></select>
+            <label class="form-label" for="s-timezone">Timezone</label>
+            <select id="s-timezone" class="form-control form-select"><option>(GMT+0) UTC</option><option>(GMT+1) Lagos</option><option>(GMT+5:30) Mumbai</option></select>
           </div>
         </div>
       </div>
@@ -56,27 +61,27 @@
       <div v-show="active === 'appearance'">
         <div class="form-group">
           <label class="form-label">Theme Mode</label>
-          <div class="seg">
-            <button class="seg-btn" :class="{ active: settings.theme === 'light' }" @click="settings.theme = 'light'"><i class="bi bi-sun"></i> Light</button>
-            <button class="seg-btn" :class="{ active: settings.theme === 'dark' }" @click="settings.theme = 'dark'"><i class="bi bi-moon"></i> Dark</button>
-            <button class="seg-btn" :class="{ active: settings.theme === 'system' }" @click="settings.theme = 'system'"><i class="bi bi-circle-half"></i> System</button>
+          <div class="seg" role="group" aria-label="Theme mode">
+            <button class="seg-btn" :class="{ active: settings.theme === 'light' }" @click="settings.theme = 'light'"><i class="bi bi-sun" aria-hidden="true"></i> Light</button>
+            <button class="seg-btn" :class="{ active: settings.theme === 'dark' }" @click="settings.theme = 'dark'"><i class="bi bi-moon" aria-hidden="true"></i> Dark</button>
+            <button class="seg-btn" :class="{ active: settings.theme === 'system' }" @click="settings.theme = 'system'"><i class="bi bi-circle-half" aria-hidden="true"></i> System</button>
           </div>
         </div>
         <div class="form-group">
           <label class="form-label">Accent Color</label>
-          <div class="swatches">
-            <button v-for="c in colors" :key="c" class="swatch" :class="{ active: settings.accent === c }" :style="{ background: c }" @click="settings.accent = c"></button>
+          <div class="swatches" role="group" aria-label="Accent color">
+            <button v-for="c in colors" :key="c" class="swatch" :class="{ active: settings.accent === c }" :style="{ background: c }" :aria-label="`Accent color ${c}`" @click="settings.accent = c"></button>
           </div>
         </div>
         <div class="form-group">
           <label class="form-label">Sidebar Default</label>
-          <div class="seg">
+          <div class="seg" role="group" aria-label="Sidebar default">
             <button class="seg-btn" :class="{ active: settings.sidebar === 'expanded' }" @click="settings.sidebar = 'expanded'">Expanded</button>
             <button class="seg-btn" :class="{ active: settings.sidebar === 'collapsed' }" @click="settings.sidebar = 'collapsed'">Collapsed</button>
           </div>
         </div>
         <label class="toggle-row">
-          <div><div class="strong">Compact Density</div><div class="muted" style="font-size:0.8rem">Reduce spacing for denser layout</div></div>
+          <div><div class="strong">Compact Density</div><div class="muted" style="font-size: 13px">Reduce spacing for denser layout</div></div>
           <label class="switch"><input type="checkbox" v-model="settings.compact" /><span class="slider"></span></label>
         </label>
       </div>
@@ -85,8 +90,8 @@
       <div v-show="active === 'notifications'">
         <label class="toggle-row" v-for="n in notificationOptions" :key="n.key">
           <div>
-            <div class="strong"><i :class="n.icon" style="color:var(--primary);margin-right:0.4rem"></i>{{ n.label }}</div>
-            <div class="muted" style="font-size:0.8rem">{{ n.desc }}</div>
+            <div class="strong"><i :class="n.icon" style="color: var(--primary); margin-right: 0.4rem" aria-hidden="true"></i>{{ n.label }}</div>
+            <div class="muted" style="font-size: 13px">{{ n.desc }}</div>
           </div>
           <label class="switch"><input type="checkbox" v-model="n.on" /><span class="slider"></span></label>
         </label>
@@ -95,36 +100,54 @@
       <!-- Security -->
       <div v-show="active === 'security'">
         <div class="form-group">
-          <label class="form-label">Password Policy</label>
-          <select class="form-control form-select"><option>Low (6+ chars)</option><option selected>Medium (8+ with numbers)</option><option>High (12+ mixed)</option></select>
+          <label class="form-label" for="s-policy">Password Policy</label>
+          <select id="s-policy" class="form-control form-select"><option>Low (6+ chars)</option><option selected>Medium (8+ with numbers)</option><option>High (12+ mixed)</option></select>
         </div>
         <label class="toggle-row">
-          <div><div class="strong">Two-Factor Authentication</div><div class="muted" style="font-size:0.8rem">Require 2FA for all staff</div></div>
+          <div><div class="strong">Two-Factor Authentication</div><div class="muted" style="font-size: 13px">Require 2FA for all staff</div></div>
           <label class="switch"><input type="checkbox" v-model="settings.twoFA" /><span class="slider"></span></label>
         </label>
         <label class="toggle-row">
-          <div><div class="strong">Session Timeout</div><div class="muted" style="font-size:0.8rem">Auto-logout after inactivity</div></div>
+          <div><div class="strong">Session Timeout</div><div class="muted" style="font-size: 13px">Auto-logout after inactivity</div></div>
           <label class="switch"><input type="checkbox" v-model="settings.timeout" /><span class="slider"></span></label>
         </label>
         <label class="toggle-row">
-          <div><div class="strong">Login Alerts</div><div class="muted" style="font-size:0.8rem">Email on new device login</div></div>
+          <div><div class="strong">Login Alerts</div><div class="muted" style="font-size: 13px">Email on new device login</div></div>
           <label class="switch"><input type="checkbox" v-model="settings.loginAlerts" /><span class="slider"></span></label>
         </label>
         <hr class="divider" />
-        <button class="btn btn-danger"><i class="bi bi-trash"></i> Delete All Inactive Sessions</button>
+        <button class="btn btn-danger" type="button" @click="showSessionConfirm = true"><i class="bi bi-trash" aria-hidden="true"></i> Delete All Inactive Sessions</button>
       </div>
 
       <hr class="divider" />
       <div class="flex items-center justify-between">
-        <span class="muted" style="font-size:0.82rem">Changes are saved to your local session.</span>
-        <button class="btn btn-primary"><i class="bi bi-check2"></i> Save Settings</button>
+        <span class="muted" style="font-size: 13px">Changes are saved to your local session.</span>
+        <button class="btn btn-primary" type="button" @click="saveSettings" :disabled="saving">
+          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+          <i v-else class="bi bi-check2" aria-hidden="true"></i>
+          Save Settings
+        </button>
       </div>
     </div>
+
+    <!-- Session cleanup confirmation -->
+    <ConfirmDialog
+      v-model="showSessionConfirm"
+      title="Delete inactive sessions?"
+      message="This will sign out all users with inactive sessions. They will need to log in again."
+      confirm-text="Delete Sessions"
+      @confirm="confirmDeleteSessions"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, reactive } from 'vue'
+import { useToast } from 'vue-toastification'
+import PageHeader from '../../components/common/PageHeader.vue'
+import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
+
+const toast = useToast()
 
 const tabs = [
   { id: 'general', label: 'General', icon: 'bi bi-sliders' },
@@ -133,6 +156,8 @@ const tabs = [
   { id: 'security', label: 'Security', icon: 'bi bi-shield-lock' },
 ]
 const active = ref('general')
+const saving = ref(false)
+const showSessionConfirm = ref(false)
 
 const settings = reactive({
   hospitalName: 'Smart Hospital',
@@ -156,26 +181,91 @@ const notificationOptions = reactive([
   { key: 'system', label: 'System Updates', desc: 'Maintenance and downtime notices', icon: 'bi bi-gear', on: true },
   { key: 'messages', label: 'Messages', desc: 'Direct messages from colleagues', icon: 'bi bi-envelope', on: true },
 ])
+
+function saveSettings() {
+  if (saving.value) return
+  saving.value = true
+  setTimeout(() => {
+    saving.value = false
+    toast.success('Settings saved successfully')
+  }, 400)
+}
+
+function confirmDeleteSessions() {
+  showSessionConfirm.value = false
+  toast.success('Inactive sessions cleared')
+}
 </script>
 
 <style scoped>
-.seg { display: inline-flex; background: var(--gray-100); border-radius: var(--radius-sm); padding: 4px; gap: 4px; flex-wrap: wrap; }
-.seg-btn {
-  border: none; background: transparent; padding: 0.5rem 0.9rem; border-radius: 8px;
-  font-weight: 600; font-size: 0.85rem; color: var(--text-muted); cursor: pointer; transition: all var(--transition);
-  display: inline-flex; align-items: center; gap: 0.4rem;
+.seg {
+  display: inline-flex;
+  background: var(--gray-100);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  gap: 4px;
+  flex-wrap: wrap;
 }
-.seg-btn:hover { color: var(--text-strong); }
-.seg-btn.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-xs); }
 
-.swatches { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-.swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform var(--transition); }
-.swatch:hover { transform: scale(1.1); }
-.swatch.active { border-color: var(--text-strong); box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px currentColor; }
+.seg-btn {
+  border: none;
+  background: transparent;
+  padding: 8px 14px;
+  border-radius: 7px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.seg-btn:hover {
+  color: var(--text-strong);
+}
+
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: var(--shadow-xs);
+}
+
+.swatches {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform var(--transition);
+}
+
+.swatch:hover {
+  transform: scale(1.1);
+}
+
+.swatch.active {
+  border-color: var(--text-strong);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px currentColor;
+}
 
 .toggle-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: 0.9rem 0; border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--border);
 }
-.toggle-row:last-of-type { border-bottom: none; }
+
+.toggle-row:last-of-type {
+  border-bottom: none;
+}
 </style>

@@ -8,10 +8,10 @@ defineProps({
 </script>
 
 <template>
-  <aside class="pos-cart card">
+  <aside class="pos-cart card card-pad">
     <div class="cart-header">
       <h3>Prescription cart</h3>
-      <span>{{ items.length }} items</span>
+      <span class="badge badge-primary">{{ items.length }} items</span>
     </div>
 
     <div v-if="items.length" class="cart-list">
@@ -24,8 +24,8 @@ defineProps({
       </div>
     </div>
 
-    <div v-else class="empty-state">
-      <i class="bi bi-bag-plus"></i>
+    <div v-else class="cart-empty">
+      <i class="bi bi-bag-plus" aria-hidden="true"></i>
       <p>No medicines added</p>
     </div>
 
@@ -38,43 +38,35 @@ defineProps({
 </template>
 
 <style scoped>
-.pos-cart {
-  padding: 1rem;
-}
-
 .cart-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.7rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.9rem;
 }
 
 .cart-header h3 {
   margin: 0;
-  font-size: 1rem;
-}
-
-.cart-header span {
-  color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: 15px;
 }
 
 .cart-list {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
 }
 
 .cart-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.7rem 0.8rem;
-  border-radius: 12px;
+  gap: 0.8rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
   background: var(--surface-2);
+  font-size: 13px;
 }
 
 .cart-item strong,
@@ -84,24 +76,40 @@ defineProps({
 
 .cart-item small {
   color: var(--text-muted);
+  font-size: 11.5px;
 }
 
-.empty-state {
+.cart-item > span {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.cart-empty {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 0.45rem;
-  padding: 1.5rem 1rem;
+  gap: 0.4rem;
+  padding: 1.25rem 1rem;
+  margin-bottom: 0.9rem;
   color: var(--text-muted);
   border: 1px dashed var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
+}
+
+.cart-empty i {
+  font-size: 1.3rem;
+  color: var(--gray-300);
+}
+
+.cart-empty p {
+  margin: 0;
+  font-size: 13px;
 }
 
 .totals {
-  margin-top: 1rem;
   border-top: 1px solid var(--border);
-  padding-top: 1rem;
+  padding-top: 0.85rem;
 }
 
 .totals div {
@@ -109,12 +117,13 @@ defineProps({
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin: 0.45rem 0;
+  margin: 0.3rem 0;
   color: var(--text-muted);
+  font-size: 13.5px;
 }
 
 .totals .grand-total {
-  font-size: 1rem;
+  font-size: 16px;
   color: var(--text-strong);
   font-weight: 800;
 }

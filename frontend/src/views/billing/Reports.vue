@@ -1,40 +1,28 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Billing Reports</h1>
-        <p class="page-subtitle">Key performance metrics, collections and revenue analysis.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-outline">
-          <i class="bi bi-calendar3"></i> This Month
+    <PageHeader title="Billing Reports" subtitle="Key performance metrics, collections and revenue analysis.">
+      <template #actions>
+        <button class="btn btn-outline" type="button" @click="toast.info('Showing reports for this month')">
+          <i class="bi bi-calendar3" aria-hidden="true"></i>
+          This Month
         </button>
-        <button class="btn btn-primary">
-          <i class="bi bi-file-earmark-bar-graph"></i> Generate Report
+        <button class="btn btn-primary" type="button" @click="toast.info('Report generation is being prepared…')">
+          <i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>
+          Generate Report
         </button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card" v-for="item in summary" :key="item.label">
-        <div class="stat-icon" :style="{ background: item.color }">
-          <i :class="item.icon"></i>
-        </div>
-        <div class="stat-body">
-          <span class="stat-value">{{ item.value }}</span>
-          <span class="stat-label">{{ item.label }}</span>
-        </div>
-      </div>
-    </div>
+    <DraggableStatGrid :cards="metricCards" storage-key="billing-reports-card-order" />
 
-    <div class="content-grid two-col">
+    <div class="split-2">
       <div class="card">
-        <div class="card-header">
-          <h3>Collection Rate</h3>
+        <div class="card-head">
+          <div><h3>Collection Rate</h3><div class="sub">Share of invoiced amount collected</div></div>
           <span class="chip success">92.4%</span>
         </div>
         <div class="ring-wrap">
-          <div class="ring-chart">
+          <div class="ring-chart" role="img" aria-label="Collection rate 92.4%">
             <div class="ring-inner">
               <strong>92.4%</strong>
               <small>Collected</small>
@@ -44,22 +32,22 @@
       </div>
 
       <div class="card">
-        <div class="card-header">
-          <h3>Monthly Revenue</h3>
+        <div class="card-head">
+          <div><h3>Monthly Revenue</h3><div class="sub">Billings by month</div></div>
           <span class="chip warning">+8.1%</span>
         </div>
         <div class="mini-chart">
           <div v-for="item in monthlyRevenue" :key="item.label" class="bar-group">
-            <span class="bar" :style="{ height: item.value + '%' }"></span>
+            <span class="bar" :style="{ height: item.value + '%' }" aria-hidden="true"></span>
             <small>{{ item.label }}</small>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <h3>Department Performance</h3>
+    <div class="card mt-3">
+      <div class="card-head">
+        <div><h3>Department Performance</h3><div class="sub">Collection efficiency by department</div></div>
       </div>
       <div class="report-list">
         <div class="report-row" v-for="row in departments" :key="row.name">
@@ -67,7 +55,7 @@
             <span>{{ row.name }}</span>
             <small>{{ row.patients }} patients</small>
           </div>
-          <div class="report-bar"><span :style="{ width: row.value + '%', background: row.color }"></span></div>
+          <div class="report-bar"><span :style="{ width: row.value + '%', background: row.color }" aria-hidden="true"></span></div>
           <div class="report-value">{{ row.value }}%</div>
         </div>
       </div>
@@ -76,7 +64,12 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import { useToast } from 'vue-toastification'
+import PageHeader from '../../components/common/PageHeader.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+
+const toast = useToast()
 
 const summary = ref([
   { label: 'Annual Revenue', value: '$518K', color: 'var(--primary)', icon: 'bi bi-graph-up-arrow' },
@@ -84,6 +77,16 @@ const summary = ref([
   { label: 'Paid This Month', value: '$39.8K', color: 'var(--success)', icon: 'bi bi-check2-circle' },
   { label: 'Refund Rate', value: '2.9%', color: 'var(--danger)', icon: 'bi bi-arrow-counterclockwise' },
 ])
+
+const metricCards = computed(() =>
+  summary.value.map((item) => ({
+    id: item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    label: item.label,
+    value: item.value,
+    icon: item.icon,
+    color: item.color,
+  }))
+)
 
 const monthlyRevenue = ref([
   { label: 'Jan', value: 55 },
@@ -104,152 +107,38 @@ const departments = ref([
 </script>
 
 <style scoped>
-.page {
-  padding-bottom: 1.5rem;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.page-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.page-title {
-  margin: 0;
-  font-size: clamp(1.6rem, 2vw, 2.2rem);
-  font-weight: 800;
-  color: var(--gray-900);
-}
-
-.page-subtitle {
-  margin: 0;
-  color: var(--gray-500);
-  font-size: 0.96rem;
-}
-
-.page-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.stat-grid {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  margin-bottom: 1.5rem;
-}
-
-.stat-card {
-  background: var(--surface);
-  border: 1px solid var(--gray-200);
-  border-radius: var(--radius-xl);
-  padding: 1rem 1.1rem;
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  box-shadow: var(--shadow-sm);
-}
-
-.stat-icon {
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 1.15rem;
-}
-
-.stat-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.stat-value {
-  font-size: 1.3rem;
-  font-weight: 800;
-  color: var(--gray-900);
-}
-
-.stat-label {
-  font-size: 0.78rem;
-  color: var(--gray-500);
-}
-
-.content-grid {
-  display: grid;
-  gap: 1.25rem;
-  margin-bottom: 1.5rem;
-}
-
-.two-col {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--gray-200);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
-  padding: 1.25rem;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-
-.card-header h3 {
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--gray-900);
-}
-
 .chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.3rem;
   border-radius: 999px;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.72rem;
+  padding: 3px 10px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 
 .chip.success {
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--success);
+  background: var(--success-soft);
+  color: var(--success-dark);
 }
 
 .chip.warning {
-  background: rgba(245, 158, 11, 0.12);
-  color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning-dark);
 }
 
 .ring-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 230px;
+  min-height: 200px;
+  padding: 1rem 1.25rem 1.25rem;
 }
 
 .ring-chart {
-  width: 180px;
-  height: 180px;
+  width: 160px;
+  height: 160px;
   border-radius: 50%;
   background: conic-gradient(var(--primary) 0 92.4%, var(--gray-200) 92.4% 100%);
   display: flex;
@@ -258,8 +147,8 @@ const departments = ref([
 }
 
 .ring-inner {
-  width: 118px;
-  height: 118px;
+  width: 104px;
+  height: 104px;
   background: white;
   border-radius: 50%;
   display: flex;
@@ -270,21 +159,22 @@ const departments = ref([
 }
 
 .ring-inner strong {
-  font-size: 1.5rem;
-  color: var(--gray-900);
+  font-size: 22px;
+  color: var(--text-strong);
 }
 
 .ring-inner small {
-  color: var(--gray-500);
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .mini-chart {
-  height: 220px;
+  height: 200px;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: end;
-  gap: 0.8rem;
-  padding: 1rem 0.25rem 0.35rem;
+  gap: 0.7rem;
+  padding: 1rem 1.25rem 0.35rem;
 }
 
 .bar-group {
@@ -293,26 +183,27 @@ const departments = ref([
   flex-direction: column;
   align-items: center;
   justify-content: end;
-  gap: 0.5rem;
+  gap: 0.45rem;
 }
 
 .bar {
   width: 100%;
-  max-width: 32px;
-  border-radius: 10px 10px 0 0;
-  background: linear-gradient(180deg, rgba(42, 125, 225, 0.9), rgba(42, 125, 225, 0.45));
-  min-height: 18px;
+  max-width: 28px;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.9), rgba(37, 99, 235, 0.45));
+  min-height: 16px;
 }
 
 .bar-group small {
-  font-size: 0.7rem;
-  color: var(--gray-500);
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 .report-list {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.85rem;
+  padding: 1.1rem 1.25rem 1.25rem;
 }
 
 .report-row {
@@ -325,22 +216,24 @@ const departments = ref([
 .report-name {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 1px;
 }
 
 .report-name span {
   font-weight: 700;
-  color: var(--gray-900);
+  color: var(--text-strong);
+  font-size: 13.5px;
 }
 
 .report-name small {
-  color: var(--gray-500);
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .report-bar {
   width: 100%;
-  height: 10px;
-  background: var(--gray-200);
+  height: 8px;
+  background: var(--gray-100);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -353,21 +246,11 @@ const departments = ref([
 
 .report-value {
   font-weight: 700;
-  color: var(--gray-900);
+  color: var(--text-strong);
+  font-size: 13.5px;
 }
 
 @media (max-width: 820px) {
-  .page-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .page-actions {
-    width: 100%;
-    flex-wrap: wrap;
-  }
-
-  .two-col,
   .report-row {
     grid-template-columns: 1fr;
   }

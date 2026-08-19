@@ -1,26 +1,26 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Reports</h1>
-        <p class="page-subtitle">Platform-wide analytics across all hospitals.</p>
-      </div>
-      <div class="page-actions">
-        <select class="form-select" style="width:auto"><option>This Month</option><option>This Quarter</option><option>This Year</option></select>
-        <button class="btn btn-primary"><i class="bi bi-download"></i> Export</button>
-      </div>
-    </div>
+    <PageHeader title="Reports" subtitle="Platform-wide analytics across all hospitals.">
+      <template #actions>
+        <select class="form-select" style="width:auto" v-model="period" aria-label="Report period">
+          <option>This Month</option>
+          <option>This Quarter</option>
+          <option>This Year</option>
+        </select>
+        <button class="btn btn-primary" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
+        </button>
+      </template>
+    </PageHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card"><div class="stat-icon" style="background:var(--primary)"><i class="bi bi-people"></i></div><div class="stat-body"><span class="stat-value">142k</span><span class="stat-label">Patient Visits</span><span class="stat-change up"><i class="bi bi-arrow-up"></i> 9%</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--success)"><i class="bi bi-cash"></i></div><div class="stat-body"><span class="stat-value">$12.4M</span><span class="stat-label">Revenue</span><span class="stat-change up"><i class="bi bi-arrow-up"></i> 14%</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--warning)"><i class="bi bi-hospital"></i></div><div class="stat-body"><span class="stat-value">12</span><span class="stat-label">Hospitals</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--purple)"><i class="bi bi-activity"></i></div><div class="stat-body"><span class="stat-value">94%</span><span class="stat-label">Satisfaction</span></div></div>
-    </div>
+    <DraggableStatGrid :cards="metricCards" storage-key="super-admin-reports-card-order" />
 
-    <div class="grid grid-2">
+    <div class="split-2">
       <div class="card card-pad">
-        <div class="card-head" style="padding:0 0 1rem;border:none"><h3>Revenue by Hospital</h3></div>
+        <div class="card-head">
+          <div><h3>Revenue by Hospital</h3><span class="sub">Share of total revenue</span></div>
+        </div>
         <div class="department-list">
           <div v-for="h in revenue" :key="h.name" class="department-item">
             <span class="dept-name">{{ h.name }}</span>
@@ -30,7 +30,9 @@
         </div>
       </div>
       <div class="card card-pad">
-        <div class="card-head" style="padding:0 0 1rem;border:none"><h3>Visits Trend</h3></div>
+        <div class="card-head">
+          <div><h3>Visits Trend</h3><span class="sub">Last 8 months</span></div>
+        </div>
         <div class="bar-chart">
           <div v-for="(d,i) in trend" :key="i" class="bar-wrapper"><div class="bar" :style="{height:d+'%'}"></div><span class="bar-label">{{ labels[i] }}</span></div>
         </div>
@@ -38,11 +40,13 @@
     </div>
 
     <div class="card card-pad mt-3">
-      <div class="card-head" style="padding:0 0 1rem;border:none"><h3>Quick Reports</h3><span class="sub">Generate detailed exports</span></div>
+      <div class="card-head">
+        <div><h3>Quick Reports</h3><span class="sub">Generate detailed exports</span></div>
+      </div>
       <div class="grid grid-3">
-        <button class="card card-hover card-pad text-left" style="cursor:pointer;border:none;text-align:left"><i class="bi bi-hospital" style="font-size:1.4rem;color:var(--primary)"></i><div class="strong mt-3">Hospital Report</div><div class="muted" style="font-size:0.8rem">Per-hospital performance</div></button>
-        <button class="card card-hover card-pad text-left" style="cursor:pointer;border:none;text-align:left"><i class="bi bi-cash-coin" style="font-size:1.4rem;color:var(--success)"></i><div class="strong mt-3">Financial Report</div><div class="muted" style="font-size:0.8rem">Revenue & invoices</div></button>
-        <button class="card card-hover card-pad text-left" style="cursor:pointer;border:none;text-align:left"><i class="bi bi-shield-check" style="font-size:1.4rem;color:var(--purple)"></i><div class="strong mt-3">Compliance Report</div><div class="muted" style="font-size:0.8rem">Audit & security</div></button>
+        <button class="card card-hover card-pad quick-report" type="button" @click="quickReport('Hospital Report')"><i class="bi bi-hospital" aria-hidden="true"></i><div class="strong mt-3">Hospital Report</div><div class="muted quick-desc">Per-hospital performance</div></button>
+        <button class="card card-hover card-pad quick-report" type="button" @click="quickReport('Financial Report')"><i class="bi bi-cash-coin" style="color:var(--success)" aria-hidden="true"></i><div class="strong mt-3">Financial Report</div><div class="muted quick-desc">Revenue & invoices</div></button>
+        <button class="card card-hover card-pad quick-report" type="button" @click="quickReport('Compliance Report')"><i class="bi bi-shield-check" style="color:var(--purple)" aria-hidden="true"></i><div class="strong mt-3">Compliance Report</div><div class="muted quick-desc">Audit & security</div></button>
       </div>
     </div>
   </div>
@@ -50,27 +54,57 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useToast } from 'vue-toastification'
+import PageHeader from '../../components/common/PageHeader.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+
+const toast = useToast()
+
+const metricCards = [
+  { id: 'patient-visits', label: 'Patient Visits', value: '142k', icon: 'bi bi-people', color: 'var(--primary)', change: '9%' },
+  { id: 'revenue', label: 'Revenue', value: '$12.4M', icon: 'bi bi-cash', color: 'var(--success)', change: '14%' },
+  { id: 'hospitals', label: 'Hospitals', value: '12', icon: 'bi bi-hospital', color: 'var(--warning)' },
+  { id: 'satisfaction', label: 'Satisfaction', value: '94%', icon: 'bi bi-activity', color: 'var(--purple)' },
+]
+
+const period = ref('This Month')
 const labels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug']
 const trend = [55,62,58,70,68,82,75,90]
 const revenue = [
-  { name: 'Central Medical', v: 92, c: '#2a7de1' },
+  { name: 'Central Medical', v: 92, c: '#2563eb' },
   { name: 'Eastview Hospital', v: 80, c: '#10b981' },
   { name: 'Westend Health', v: 65, c: '#8b5cf6' },
   { name: 'Northside Clinic', v: 58, c: '#f59e0b' },
   { name: 'Southgate Care', v: 44, c: '#ef4444' },
 ]
+
+const handleExport = () => {
+  toast.info('Report export is being prepared…')
+}
+
+const quickReport = (name) => {
+  toast.info(`${name} generation is starting…`)
+}
 </script>
 
 <style scoped>
-.bar-chart { display:flex; align-items:flex-end; justify-content:space-around; height:180px; gap:0.5rem; }
+.bar-chart { display:flex; align-items:flex-end; justify-content:space-around; height:170px; gap:0.5rem; }
 .bar-wrapper { display:flex; flex-direction:column; align-items:center; gap:0.4rem; flex:1; }
-.bar { width:32px; border-radius:6px 6px 0 0; background:var(--primary); min-height:4px; transition:height .5s; }
-.bar-label { font-size:0.7rem; color:var(--text-muted); }
+.bar { width:30px; border-radius:6px 6px 0 0; background:var(--primary); min-height:4px; transition:height .5s; }
+.bar-label { font-size:11.5px; color:var(--text-muted); }
 .department-list { display:flex; flex-direction:column; gap:0.7rem; }
 .department-item { display:flex; align-items:center; gap:0.75rem; }
-.dept-name { font-size:0.82rem; font-weight:500; min-width:120px; }
+.dept-name { font-size:13px; font-weight:500; min-width:110px; }
 .dept-bar-track { flex:1; height:8px; background:var(--gray-200); border-radius:10px; overflow:hidden; }
 .dept-bar { height:100%; border-radius:10px; }
-.dept-value { font-size:0.78rem; font-weight:600; min-width:38px; text-align:right; }
-.text-left { text-align:left; }
+.dept-value { font-size:12.5px; font-weight:600; min-width:38px; text-align:right; }
+
+.quick-report {
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  border: 1px solid var(--border);
+}
+.quick-report i { font-size: 1.3rem; color: var(--primary); }
+.quick-desc { font-size: 12.5px; }
 </style>

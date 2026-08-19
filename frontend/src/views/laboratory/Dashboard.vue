@@ -1,48 +1,44 @@
 <template>
-  <div class="page laboratory-dashboard">
-    <header class="page-header">
-      <div class="page-heading">
-        <p class="eyebrow">Laboratory dashboard</p>
-        <h1 class="page-title">Clinical analytics</h1>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-outline">
-          <i class="bi bi-calendar3"></i>
-          Today
+  <div class="page">
+    <DashboardHeader :title="greeting" :subtitle="subtitle">
+      <template #center>
+        <TimeRangeFilter v-model="selectedRange" />
+      </template>
+      <template #actions>
+        <button class="btn btn-outline" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
         </button>
-        <button class="btn btn-primary">
-          <i class="bi bi-plus-lg"></i>
-          New request
+        <button class="btn btn-primary" type="button" @click="onNewRequest">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          New Request
         </button>
-      </div>
-    </header>
+      </template>
+    </DashboardHeader>
 
-    <section class="stats-grid">
-      <div v-for="stat in stats" :key="stat.label" class="stat-card card card-hover">
-        <div class="stat-icon" :style="{ background: stat.color }">
-          <i :class="stat.icon"></i>
-        </div>
-        <div class="stat-body">
-          <strong>{{ stat.value }}</strong>
-          <span>{{ stat.label }}</span>
-          <small :class="stat.trend >= 0 ? 'up' : 'down'">
-            <i :class="stat.trend >= 0 ? 'bi bi-arrow-up-right' : 'bi bi-arrow-down-right'"></i>
-            {{ Math.abs(stat.trend) }}% this week
-          </small>
-        </div>
-      </div>
-    </section>
+    <DashboardToolbar
+      v-model:search="searchQuery"
+      v-model:category="activeCategory"
+      :categories="categories"
+      v-model:view="gridView"
+      view-storage-key="laboratory-dashboard-view"
+    />
 
-    <section class="main-grid">
-      <div class="panel card">
+    <DraggableStatGrid
+      :cards="filteredCards"
+      storage-key="laboratory-dashboard-card-order"
+      :view="gridView"
+      :search="searchQuery"
+    />
+
+    <div class="split-2">
+      <div class="card">
         <div class="card-head">
           <div>
             <h3>Sample processing</h3>
             <span class="sub">Current workload</span>
           </div>
-          <button class="btn btn-ghost btn-sm">Details</button>
         </div>
-
         <div class="process-list">
           <div v-for="item in processing" :key="item.id" class="process-item">
             <div class="process-meta">
@@ -57,38 +53,36 @@
         </div>
       </div>
 
-      <div class="panel card">
+      <div class="card">
         <div class="card-head">
           <div>
             <h3>Urgent requests</h3>
             <span class="sub">Priority queue</span>
           </div>
         </div>
-
         <div class="alert-list">
           <div v-for="request in urgentRequests" :key="request.id" class="alert-item">
             <div class="alert-icon" :style="{ background: request.color }">
-              <i :class="request.icon"></i>
+              <i :class="request.icon" aria-hidden="true"></i>
             </div>
-            <div>
+            <div class="alert-info">
               <strong>{{ request.patient }}</strong>
-              <small>{{ request.test }} • {{ request.time }}</small>
+              <small>{{ request.test }} &middot; {{ request.time }}</small>
             </div>
-            <span :class="['priority-badge', request.priority]">{{ request.priority }}</span>
+            <span class="badge" :class="priorityClass(request.priority)">{{ request.priority }}</span>
           </div>
         </div>
       </div>
-    </section>
+    </div>
 
-    <section class="bottom-grid">
-      <div class="panel card">
+    <div class="split-2 mt-3">
+      <div class="card">
         <div class="card-head">
           <div>
             <h3>Turnaround time</h3>
-            <span class="sub">Average by department</span>
+            <span class="sub">Average by day</span>
           </div>
         </div>
-
         <div class="bar-chart">
           <div v-for="row in turnaround" :key="row.label" class="bar-group">
             <div class="track">
@@ -99,33 +93,59 @@
         </div>
       </div>
 
-      <div class="panel card">
+      <div class="card">
         <div class="card-head">
           <div>
             <h3>Daily checklist</h3>
             <span class="sub">Lab operations</span>
           </div>
         </div>
-
         <ul class="task-list">
           <li v-for="task in tasks" :key="task.id" :class="task.done ? 'done' : ''">
-            <input type="checkbox" :checked="task.done" readonly />
+            <input type="checkbox" :checked="task.done" :aria-label="task.title" readonly />
             <span>{{ task.title }}</span>
             <small>{{ task.time }}</small>
           </li>
         </ul>
       </div>
-    </section>
+    </div>
   </div>
 </template>
 
 <script setup>
-const stats = [
-  { label: 'New requests', value: '148', icon: 'bi bi-file-earmark-medical', color: 'linear-gradient(135deg, #2a7de1, #5aa0f5)', trend: 12 },
-  { label: 'Completed tests', value: '121', icon: 'bi bi-check2-circle', color: 'linear-gradient(135deg, #10b981, #34d399)', trend: 9 },
-  { label: 'Pending review', value: '27', icon: 'bi bi-hourglass-split', color: 'linear-gradient(135deg, #f59e0b, #fbbf24)', trend: -4 },
-  { label: 'Critical alerts', value: '06', icon: 'bi bi-exclamation-diamond-fill', color: 'linear-gradient(135deg, #ef4444, #fb7185)', trend: 2 },
+import { computed, ref } from 'vue'
+import { useToast } from 'vue-toastification'
+import { useAuthStore } from '../../stores/authStore'
+import { getGreeting, getTodayLabel } from '../../utils/formatters'
+import DashboardHeader from '../../components/common/DashboardHeader.vue'
+import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
+import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+
+const toast = useToast()
+const auth = useAuthStore()
+
+const greeting = computed(() => getGreeting(auth.user?.name))
+const subtitle = computed(() => `Clinical analytics and workload overview — ${getTodayLabel()}`)
+
+const selectedRange = ref('This Week')
+
+/* ── Toolbar state (search / category / view) ── */
+const searchQuery = ref('')
+const activeCategory = ref('All')
+const gridView = ref('grid')
+
+const metricCards = [
+  { id: 'new-requests', label: 'New requests', value: '148', icon: 'bi bi-file-earmark-medical', color: 'linear-gradient(135deg, #2a7de1, #5aa0f5)', change: '12% this week', trend: 'up', group: 'Requests' },
+  { id: 'completed-tests', label: 'Completed tests', value: '121', icon: 'bi bi-check2-circle', color: 'linear-gradient(135deg, #10b981, #34d399)', change: '9% this week', trend: 'up', group: 'Results' },
+  { id: 'pending-review', label: 'Pending review', value: '27', icon: 'bi bi-hourglass-split', color: 'linear-gradient(135deg, #f59e0b, #fbbf24)', change: '4% this week', trend: 'down', group: 'Requests' },
+  { id: 'critical-alerts', label: 'Critical alerts', value: '06', icon: 'bi bi-exclamation-diamond-fill', color: 'linear-gradient(135deg, #ef4444, #fb7185)', change: '2% this week', trend: 'up', group: 'Alerts' },
 ]
+
+const categories = computed(() => ['All', ...new Set(metricCards.map((card) => card.group))])
+const filteredCards = computed(() =>
+  activeCategory.value === 'All' ? metricCards : metricCards.filter((card) => card.group === activeCategory.value)
+)
 
 const processing = [
   { id: 1, name: 'Hematology', sample: 42, progress: 78, color: '#2a7de1' },
@@ -156,129 +176,27 @@ const tasks = [
   { id: 3, title: 'Check reagent inventory', time: '10:15 AM', done: false },
   { id: 4, title: 'Archive completed chemistry panels', time: '11:00 AM', done: true },
 ]
+
+const priorityClass = (p) => ({
+  Critical: 'badge-danger',
+  High: 'badge-warning',
+  Medium: 'badge-info',
+  Low: 'badge-success',
+}[p] || 'badge-muted')
+
+const handleExport = () => toast.info('Lab workload export is being prepared\u2026')
+const onNewRequest = () => toast.info('New lab request form is opening\u2026')
 </script>
 
 <style scoped>
-.laboratory-dashboard {
-  max-width: 1440px;
-  margin: 0 auto;
-}
-
-.eyebrow {
-  margin: 0 0 0.35rem;
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--text-muted);
-  font-weight: 700;
-}
-
-.page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  margin: 0;
-  font-size: clamp(1.7rem, 2vw, 2.2rem);
-}
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1.1rem 1.15rem;
-}
-
-.stat-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-size: 1.25rem;
-}
-
-.stat-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.stat-body strong {
-  font-size: 1.5rem;
-  color: var(--text-strong);
-}
-
-.stat-body span {
-  color: var(--text-muted);
-  font-size: 0.78rem;
-}
-
-.stat-body small {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.69rem;
-  font-weight: 700;
-}
-
-.stat-body small.up {
-  color: var(--success);
-}
-
-.stat-body small.down {
-  color: var(--danger);
-}
-
-.main-grid,
-.bottom-grid {
-  display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
-  gap: 1.2rem;
-  margin-bottom: 1.2rem;
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.2rem 0.9rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.card-head h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.sub {
-  color: var(--text-muted);
-  font-size: 0.72rem;
-}
-
 .process-list,
-.alert-list,
-.task-list {
-  padding: 1rem 1.2rem 1.2rem;
+.alert-list {
+  padding: 1rem 1.25rem 1.2rem;
 }
 
 .process-list {
   display: grid;
-  gap: 1rem;
+  gap: 0.9rem;
 }
 
 .process-item {
@@ -291,23 +209,25 @@ const tasks = [
 .process-meta {
   display: flex;
   flex-direction: column;
-  gap: 0.18rem;
+  gap: 0.15rem;
+  min-width: 0;
 }
 
 .process-meta strong {
   color: var(--text-strong);
+  font-size: 13.5px;
 }
 
 .process-meta small {
   color: var(--text-muted);
-  font-size: 0.74rem;
+  font-size: 12px;
 }
 
 .progress-wrap {
   width: 100%;
-  height: 12px;
+  height: 8px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
+  background: var(--gray-100);
   overflow: hidden;
 }
 
@@ -317,80 +237,62 @@ const tasks = [
 }
 
 .progress-value {
-  font-size: 0.74rem;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-strong);
 }
 
 .alert-list {
   display: grid;
-  gap: 0.8rem;
+  gap: 0.6rem;
 }
 
 .alert-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.8rem;
-  padding: 0.8rem 0.9rem;
+  gap: 0.75rem;
+  padding: 0.7rem 0.8rem;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-sm);
 }
 
 .alert-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  font-size: 1rem;
-  color: var(--text-strong);
-}
-
-.alert-item strong {
-  display: block;
-  color: var(--text-strong);
-}
-
-.alert-item small {
-  display: block;
-  color: var(--text-muted);
-  font-size: 0.74rem;
-}
-
-.priority-badge {
-  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  border-radius: 10px;
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0.26rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--text-strong);
 }
 
-.priority-badge.High {
-  background: var(--warning-soft);
-  color: #b45309;
+.alert-info {
+  flex: 1;
+  min-width: 0;
 }
 
-.priority-badge.Critical {
-  background: var(--danger-soft);
-  color: #b91c1c;
+.alert-info strong {
+  display: block;
+  color: var(--text-strong);
+  font-size: 13.5px;
 }
 
-.priority-badge.Medium {
-  background: var(--info-soft);
-  color: #0369a1;
+.alert-info small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .bar-chart {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 0.8rem;
+  gap: 0.7rem;
   align-items: end;
-  min-height: 210px;
-  padding: 1.2rem;
+  min-height: 190px;
+  padding: 1.25rem;
 }
 
 .bar-group {
@@ -398,29 +300,29 @@ const tasks = [
   flex-direction: column;
   align-items: center;
   justify-content: end;
-  gap: 0.5rem;
+  gap: 0.45rem;
   height: 100%;
 }
 
 .track {
   width: 100%;
-  height: 160px;
+  height: 150px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: linear-gradient(180deg, rgba(42,125,225,0.04), rgba(42,125,225,0.01));
-  border-radius: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
   padding: 0.4rem;
 }
 
 .bar {
   width: 100%;
-  min-height: 24px;
-  border-radius: 10px 10px 6px 6px;
+  min-height: 20px;
+  border-radius: 8px 8px 5px 5px;
 }
 
 .bar-group span {
-  font-size: 0.72rem;
+  font-size: 11.5px;
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -428,19 +330,20 @@ const tasks = [
 .task-list {
   list-style: none;
   margin: 0;
+  padding: 0.75rem 1.25rem 1.25rem;
   display: grid;
-  gap: 0.72rem;
+  gap: 0.6rem;
 }
 
 .task-list li {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 0.8rem;
+  gap: 0.7rem;
+  padding: 0.65rem 0.75rem;
   border: 1px solid var(--border);
-  border-radius: 12px;
-  background: rgba(148, 163, 184, 0.02);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
 }
 
 .task-list li.done {
@@ -455,40 +358,23 @@ const tasks = [
 .task-list span {
   color: var(--text-strong);
   font-weight: 600;
+  font-size: 13px;
 }
 
 .task-list small {
   color: var(--text-muted);
-  font-size: 0.7rem;
+  font-size: 11.5px;
 }
 
 @media (max-width: 900px) {
-  .main-grid,
-  .bottom-grid {
+  .split-2 {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 640px) {
-  .page-header {
-    align-items: flex-start;
-  }
-
-  .page-actions {
-    width: 100%;
-  }
-
-  .page-actions .btn {
-    flex: 1;
-  }
-
   .process-item {
     grid-template-columns: 1fr;
-  }
-
-  .alert-item {
-    align-items: flex-start;
-    flex-direction: column;
   }
 }
 </style>

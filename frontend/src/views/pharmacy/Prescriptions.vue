@@ -1,34 +1,34 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Prescriptions</h1>
-        <p class="page-subtitle">Review and dispense doctor-issued prescriptions.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-primary" @click="dispenseAll"><i class="bi bi-check2-all"></i> Dispense pending</button>
-      </div>
-    </div>
+    <PageHeader title="Prescriptions" subtitle="Review and dispense doctor-issued prescriptions.">
+      <template #actions>
+        <button class="btn btn-primary" type="button" @click="dispenseAll"><i class="bi bi-check2-all" aria-hidden="true"></i> Dispense pending</button>
+      </template>
+    </PageHeader>
 
     <div class="tabs">
-      <button v-for="t in tabs" :key="t.key" class="tab" :class="{active: tab===t.key}" @click="tab=t.key">
-        <i :class="t.icon"></i> {{ t.label }} <span class="tab-count">{{ count(t.key) }}</span>
+      <button v-for="t in tabs" :key="t.key" class="tab" :class="{active: tab===t.key}" @click="tab=t.key" type="button">
+        <i :class="t.icon" aria-hidden="true"></i> {{ t.label }} <span class="tab-count">{{ count(t.key) }}</span>
       </button>
     </div>
 
-    <div class="stat-grid stat-compact">
-      <div class="stat-card"><div class="stat-icon" style="background:var(--warning)"><i class="bi bi-hourglass-split"></i></div><div class="stat-body"><span class="stat-value">{{ count('pending') }}</span><span class="stat-label">Pending</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--success)"><i class="bi bi-check2-circle"></i></div><div class="stat-body"><span class="stat-value">{{ count('dispensed') }}</span><span class="stat-label">Dispensed</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--danger)"><i class="bi bi-x-circle"></i></div><div class="stat-body"><span class="stat-value">{{ count('cancelled') }}</span><span class="stat-label">Cancelled</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--purple)"><i class="bi bi-cash-coin"></i></div><div class="stat-body"><span class="stat-value">{{ currency(totalDispensed) }}</span><span class="stat-label">Value</span></div></div>
+    <DraggableStatGrid :cards="metricCards" storage-key="pharmacy-prescriptions-card-order" />
+
+    <div class="toolbar">
+      <SearchInput v-model="search" placeholder="Search patient, doctor or RX #…" label="Search prescriptions" />
+      <DateFilter v-model="dateFilter" />
+      <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
+        <i class="bi bi-x-circle" aria-hidden="true"></i>
+        Clear Filters
+      </button>
     </div>
 
     <div class="card">
       <div class="table-wrap">
         <table class="data-table responsive">
-          <thead><tr><th>RX #</th><th>Patient</th><th>Doctor</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Date</th><th>Status</th><th class="text-right">Action</th></tr></thead>
+          <thead><tr><th>RX #</th><th>Patient</th><th>Doctor</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Date</th><th>Status</th><th class="text-right">Actions</th></tr></thead>
           <tbody>
-            <tr v-for="rx in filtered" :key="rx.id">
+            <tr v-for="rx in paged" :key="rx.id">
               <td data-label="RX #"><span class="strong">{{ rx.id }}</span></td>
               <td data-label="Patient">{{ rx.patient }}</td>
               <td data-label="Doctor"><span class="muted">{{ rx.doctor }}</span></td>
@@ -36,17 +36,22 @@
               <td data-label="Total" class="text-right strong">{{ currency(rx.total) }}</td>
               <td data-label="Date"><span class="muted">{{ rx.date }}</span></td>
               <td data-label="Status"><span class="badge" :class="statusBadge(rx.status)">{{ rx.status }}</span></td>
-              <td data-label="Action" class="text-right">
-                <div class="row-actions" style="justify-content:flex-end">
-                  <button class="btn btn-ghost btn-sm" @click="view(rx)"><i class="bi bi-eye"></i></button>
-                  <button v-if="rx.status==='pending'" class="btn btn-primary btn-sm" @click="dispense(rx)"><i class="bi bi-check2"></i> Dispense</button>
-                  <button v-if="rx.status==='pending'" class="btn btn-ghost btn-sm" @click="cancel(rx)"><i class="bi bi-x"></i></button>
+              <td data-label="Actions">
+                <div class="row-actions justify-end">
+                  <IconButton icon="bi bi-eye" label="View prescription" @click="view(rx)" />
+                  <button v-if="rx.status==='pending'" class="btn btn-primary btn-sm" type="button" @click="dispense(rx)"><i class="bi bi-check2" aria-hidden="true"></i> Dispense</button>
+                  <IconButton v-if="rx.status==='pending'" icon="bi bi-x-lg" label="Cancel prescription" @click="cancel(rx)" />
                 </div>
               </td>
             </tr>
-            <tr v-if="!filtered.length"><td colspan="8"><div class="empty-state"><i class="bi bi-prescription2"></i><p>No prescriptions in this view</p></div></td></tr>
+            <tr v-if="!paged.length"><td colspan="8"><EmptyState icon="bi bi-prescription2" title="No prescriptions found" message="Try adjusting your search or filters." /></td></tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
+        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} prescriptions</span>
+        <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
       </div>
     </div>
 
@@ -59,18 +64,38 @@
         <div class="rx-row"><span>Total</span><strong>{{ currency(active.total) }}</strong></div>
         <div class="rx-row"><span>Status</span><span class="badge" :class="statusBadge(active.status)">{{ active.status }}</span></div>
       </div>
-      <div class="modal-foot">
-        <button class="btn btn-outline" @click="showView=false">Close</button>
-        <button v-if="active && active.status==='pending'" class="btn btn-primary" @click="dispense(active); showView=false"><i class="bi bi-check2"></i> Dispense</button>
-      </div>
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="showView=false">Close</button>
+        <button v-if="active && active.status==='pending'" type="button" class="btn btn-primary" @click="dispense(active); showView=false"><i class="bi bi-check2" aria-hidden="true"></i> Dispense</button>
+      </template>
     </AppModal>
+
+    <ConfirmDialog
+      v-model="showConfirm"
+      title="Dispense all pending?"
+      :message="`This will mark all ${confirmPending} pending prescriptions as dispensed.`"
+      confirm-text="Dispense All"
+      @confirm="confirmDispenseAll"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed } from 'vue'
+import { useToast } from 'vue-toastification'
 import AppModal from '../../components/common/AppModal.vue'
+import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
+import IconButton from '../../components/common/IconButton.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import AppPagination from '../../components/common/AppPagination.vue'
+import SearchInput from '../../components/common/SearchInput.vue'
+import DateFilter from '../../components/common/DateFilter.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import PageHeader from '../../components/common/PageHeader.vue'
 import { pharmacy, currency } from './data.js'
+import { toDateKey } from '../../utils/formatters.js'
+
+const toast = useToast()
 
 const tab = ref('all')
 const tabs = [
@@ -81,28 +106,75 @@ const tabs = [
 ]
 const showView = ref(false)
 const active = ref(null)
+const showConfirm = ref(false)
+const confirmPending = ref(0)
+
+const search = ref('')
+const dateFilter = ref('')
+const currentPage = ref(1)
+const perPage = 8
 
 const count = (k) => (k === 'all' ? pharmacy.prescriptions.length : pharmacy.prescriptions.filter((p) => p.status === k).length)
-const filtered = computed(() => (tab.value === 'all' ? pharmacy.prescriptions : pharmacy.prescriptions.filter((p) => p.status === tab.value)))
+const filtered = computed(() => {
+  let list = tab.value === 'all' ? pharmacy.prescriptions : pharmacy.prescriptions.filter((p) => p.status === tab.value)
+  const q = search.value.trim().toLowerCase()
+  if (q) list = list.filter((p) => (p.id + ' ' + p.patient + ' ' + p.doctor).toLowerCase().includes(q))
+  if (dateFilter.value) list = list.filter((p) => toDateKey(p.date) === dateFilter.value)
+  return list
+})
 const totalDispensed = computed(() => pharmacy.prescriptions.filter((p) => p.status === 'dispensed').reduce((s, p) => s + p.total, 0))
+
+const metricCards = computed(() => [
+  { id: 'pending', label: 'Pending', value: count('pending'), icon: 'bi bi-hourglass-split', color: 'var(--warning)' },
+  { id: 'dispensed', label: 'Dispensed', value: count('dispensed'), icon: 'bi bi-check2-circle', color: 'var(--success)' },
+  { id: 'cancelled', label: 'Cancelled', value: count('cancelled'), icon: 'bi bi-x-circle', color: 'var(--danger)' },
+  { id: 'dispensed-value', label: 'Dispensed value', value: currency(totalDispensed.value), icon: 'bi bi-cash-coin', color: 'var(--purple)' },
+])
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
+const start = computed(() => (currentPage.value - 1) * perPage + 1)
+const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
+const paged = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
+
+const hasActiveFilters = computed(() => Boolean(search.value || dateFilter.value))
+const resetFilters = () => {
+  search.value = ''
+  dateFilter.value = ''
+  currentPage.value = 1
+}
 
 const statusBadge = (s) => ({ pending: 'badge-warning', dispensed: 'badge-success', cancelled: 'badge-danger' }[s] || 'badge-muted')
 
 function view(rx) { active.value = rx; showView.value = true }
-function dispense(rx) { rx.status = 'dispensed' }
-function cancel(rx) { rx.status = 'cancelled' }
+function dispense(rx) { rx.status = 'dispensed'; toast.success(`Prescription ${rx.id} dispensed`) }
+function cancel(rx) { rx.status = 'cancelled'; toast.info(`Prescription ${rx.id} cancelled`) }
 function dispenseAll() {
   const pending = pharmacy.prescriptions.filter((p) => p.status === 'pending')
-  if (!pending.length) return
-  if (confirm(`Dispense all ${pending.length} pending prescriptions?`)) pending.forEach((p) => (p.status = 'dispensed'))
+  if (!pending.length) {
+    toast.info('No pending prescriptions to dispense')
+    return
+  }
+  confirmPending.value = pending.length
+  showConfirm.value = true
+}
+function confirmDispenseAll() {
+  pharmacy.prescriptions.forEach((p) => { if (p.status === 'pending') p.status = 'dispensed' })
+  toast.success(`Dispensed ${confirmPending.value} pending prescriptions`)
+  showConfirm.value = false
 }
 </script>
 
 <style scoped>
-.stat-compact .stat-card { padding: 1rem 1.25rem; }
-.tab-count { background: var(--gray-100); color: var(--text-muted); font-size: 0.68rem; padding: 0.1rem 0.45rem; border-radius: 50px; margin-left: 0.2rem; }
-.rx-row { display: flex; justify-content: space-between; padding: 0.6rem 0; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
+.justify-end {
+  justify-content: flex-end;
+}
+.tab-count { background: var(--gray-100); color: var(--text-muted); font-size: 11px; padding: 0.1rem 0.45rem; border-radius: 50px; margin-left: 0.2rem; }
+.table-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+}
+.rx-row { display: flex; justify-content: space-between; padding: 0.55rem 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
 .rx-row:last-child { border-bottom: none; }
 .rx-row span { color: var(--text-muted); }
-.modal-foot { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
 </style>

@@ -1,28 +1,24 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Suppliers</h1>
-        <p class="page-subtitle">Manage vendors and procurement relationships.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-primary" @click="openForm()"><i class="bi bi-plus-circle"></i> Add Supplier</button>
-      </div>
-    </div>
+    <PageHeader title="Suppliers" subtitle="Manage vendors and procurement relationships.">
+      <template #actions>
+        <button class="btn btn-primary" type="button" @click="openForm()"><i class="bi bi-plus-circle" aria-hidden="true"></i> Add Supplier</button>
+      </template>
+    </PageHeader>
 
     <div class="sup-grid">
       <div v-for="s in pharmacy.suppliers" :key="s.id" class="sup-card card card-hover">
         <div class="sup-head">
           <div class="sup-avatar">{{ initials(s.name) }}</div>
           <div class="row-actions">
-            <button class="btn btn-ghost btn-sm" @click="openForm(s)"><i class="bi bi-pencil"></i></button>
-            <button class="btn btn-ghost btn-sm" @click="remove(s)"><i class="bi bi-trash"></i></button>
+            <IconButton icon="bi bi-pencil" label="Edit supplier" @click="openForm(s)" />
+            <IconButton icon="bi bi-trash" label="Delete supplier" tone="danger" @click="remove(s)" />
           </div>
         </div>
         <h3 class="sup-name">{{ s.name }}</h3>
-        <div class="sup-contact"><i class="bi bi-person"></i> {{ s.contact }}</div>
-        <div class="sup-line"><i class="bi bi-telephone"></i> {{ s.phone }}</div>
-        <div class="sup-line"><i class="bi bi-envelope"></i> {{ s.email }}</div>
+        <div class="sup-contact"><i class="bi bi-person" aria-hidden="true"></i> {{ s.contact }}</div>
+        <div class="sup-line"><i class="bi bi-telephone" aria-hidden="true"></i> {{ s.phone }}</div>
+        <div class="sup-line"><i class="bi bi-envelope" aria-hidden="true"></i> {{ s.email }}</div>
         <div class="sup-stats">
           <div class="sup-stat"><span class="sup-val">{{ s.leadTime }}d</span><span class="sup-lbl">Lead time</span></div>
           <div class="sup-stat"><span class="sup-val">{{ s.reliability }}%</span><span class="sup-lbl">Reliability</span></div>
@@ -32,82 +28,144 @@
     </div>
 
     <AppModal v-model="showForm" :title="editing ? 'Edit supplier' : 'Add supplier'">
-      <form class="pharm-form" @submit.prevent="save">
-        <div class="form-group"><label class="form-label">Company</label><input class="form-control" v-model="form.name" required /></div>
-        <div class="grid grid-2">
-          <div class="form-group"><label class="form-label">Contact</label><input class="form-control" v-model="form.contact" /></div>
-          <div class="form-group"><label class="form-label">Phone</label><input class="form-control" v-model="form.phone" /></div>
+      <form novalidate>
+        <div class="form-group">
+          <label class="form-label" for="sup-name">Company</label>
+          <input id="sup-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" />
+          <div v-if="errors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.name }}</div>
         </div>
-        <div class="form-group"><label class="form-label">Email</label><input class="form-control" type="email" v-model="form.email" /></div>
         <div class="grid grid-2">
-          <div class="form-group"><label class="form-label">Lead time (days)</label><input class="form-control" type="number" min="0" v-model.number="form.leadTime" /></div>
-          <div class="form-group"><label class="form-label">Reliability (%)</label><input class="form-control" type="number" min="0" max="100" v-model.number="form.reliability" /></div>
+          <div class="form-group">
+            <label class="form-label" for="sup-contact">Contact</label>
+            <input id="sup-contact" class="form-control" v-model="form.contact" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sup-phone">Phone</label>
+            <input id="sup-phone" class="form-control" v-model="form.phone" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="sup-email">Email</label>
+          <input id="sup-email" class="form-control" type="email" v-model="form.email" />
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="sup-lead">Lead time (days)</label>
+            <input id="sup-lead" class="form-control" type="number" min="0" v-model.number="form.leadTime" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sup-rel">Reliability (%)</label>
+            <input id="sup-rel" class="form-control" type="number" min="0" max="100" v-model.number="form.reliability" />
+          </div>
         </div>
       </form>
-      <div class="modal-foot">
-        <button class="btn btn-outline" @click="showForm=false">Cancel</button>
-        <button class="btn btn-primary" @click="save"><i class="bi bi-check2"></i> Save</button>
-      </div>
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="showForm = false" :disabled="saving">Cancel</button>
+        <button type="button" class="btn btn-primary" @click="save" :disabled="saving">
+          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+          <i v-else class="bi bi-check2" aria-hidden="true"></i>
+          {{ editing ? 'Save Changes' : 'Add Supplier' }}
+        </button>
+      </template>
     </AppModal>
+
+    <ConfirmDialog
+      v-model="showDelete"
+      title="Delete supplier?"
+      :message="`This will permanently remove ${deleteTarget?.name || 'this supplier'} from your vendor list. This action cannot be undone.`"
+      confirm-text="Delete"
+      @confirm="confirmDelete"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue'
+import { useToast } from 'vue-toastification'
 import AppModal from '../../components/common/AppModal.vue'
+import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
+import IconButton from '../../components/common/IconButton.vue'
+import PageHeader from '../../components/common/PageHeader.vue'
 import { pharmacy } from './data.js'
+
+const toast = useToast()
 
 const showForm = ref(false)
 const editing = ref(null)
+const saving = ref(false)
+const showDelete = ref(false)
+const deleteTarget = ref(null)
+const errors = ref({})
 const form = ref(blank())
 
 function blank() {
   return { name: '', contact: '', phone: '', email: '', leadTime: 3, reliability: 90 }
 }
 const initials = (n) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
+
 function openForm(s) {
   editing.value = s ? s.id : null
   form.value = s ? { ...s } : blank()
+  errors.value = {}
   showForm.value = true
 }
+
 function save() {
-  if (editing.value) {
-    const i = pharmacy.suppliers.findIndex((x) => x.id === editing.value)
-    if (i > -1) pharmacy.suppliers[i] = { ...pharmacy.suppliers[i], ...form.value }
-  } else {
-    const id = Math.max(0, ...pharmacy.suppliers.map((x) => x.id)) + 1
-    pharmacy.suppliers.push({ id, ...form.value })
+  if (saving.value) return
+  errors.value = {}
+  if (!form.value.name.trim()) {
+    errors.value.name = 'Company name is required'
+    return
   }
-  showForm.value = false
+  saving.value = true
+  setTimeout(() => {
+    if (editing.value) {
+      const i = pharmacy.suppliers.findIndex((x) => x.id === editing.value)
+      if (i > -1) pharmacy.suppliers[i] = { ...pharmacy.suppliers[i], ...form.value }
+      toast.success('Supplier updated successfully')
+    } else {
+      const id = Math.max(0, ...pharmacy.suppliers.map((x) => x.id)) + 1
+      pharmacy.suppliers.push({ id, ...form.value })
+      toast.success('Supplier added successfully')
+    }
+    saving.value = false
+    showForm.value = false
+  }, 400)
 }
+
 function remove(s) {
-  if (confirm(`Remove ${s.name}?`)) pharmacy.suppliers = pharmacy.suppliers.filter((x) => x.id !== s.id)
+  deleteTarget.value = s
+  showDelete.value = true
+}
+
+function confirmDelete() {
+  pharmacy.suppliers = pharmacy.suppliers.filter((x) => x.id !== deleteTarget.value.id)
+  toast.success(`Supplier ${deleteTarget.value.name} deleted`)
+  showDelete.value = false
+  deleteTarget.value = null
 }
 </script>
 
 <style scoped>
 .sup-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 1rem;
 }
-.sup-card { padding: 1.25rem; }
-.sup-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
+.sup-card { padding: 1.1rem 1.25rem; }
+.sup-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.85rem; }
 .sup-avatar {
-  width: 50px; height: 50px; border-radius: 14px;
+  width: 42px; height: 42px; border-radius: 12px;
   background: var(--primary-gradient); color: #fff;
-  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.1rem;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px;
 }
-.sup-name { font-size: 1.05rem; margin-bottom: 0.4rem; }
-.sup-contact { font-size: 0.85rem; color: var(--text); font-weight: 500; margin-bottom: 0.3rem; }
-.sup-line { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.25rem; }
+.sup-name { font-size: 15px; margin-bottom: 0.35rem; }
+.sup-contact { font-size: 13px; color: var(--text); font-weight: 500; margin-bottom: 0.25rem; }
+.sup-line { font-size: 12.5px; color: var(--text-muted); margin-bottom: 0.2rem; }
 .sup-contact i, .sup-line i { margin-right: 0.4rem; color: var(--gray-400); }
-.sup-stats { display: flex; gap: 0.75rem; margin: 1rem 0 0.75rem; }
-.sup-stat { flex: 1; background: var(--surface-2); border-radius: 10px; padding: 0.6rem; text-align: center; }
-.sup-val { display: block; font-weight: 800; color: var(--text-strong); font-size: 1.05rem; }
-.sup-lbl { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; }
-.sup-rel { margin-top: 0.5rem; }
-
-.pharm-form .form-group { margin-bottom: 0.9rem; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+.sup-stats { display: flex; gap: 0.65rem; margin: 0.85rem 0 0.65rem; }
+.sup-stat { flex: 1; background: var(--surface-2); border-radius: 8px; padding: 0.5rem; text-align: center; }
+.sup-val { display: block; font-weight: 800; color: var(--text-strong); font-size: 15px; }
+.sup-lbl { font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; }
+.sup-rel { margin-top: 0.4rem; }
 </style>

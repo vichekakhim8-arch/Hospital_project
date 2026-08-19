@@ -2,18 +2,9 @@
 import { computed } from 'vue'
 
 const props = defineProps({
-  currentPage: {
-    type: Number,
-    default: 1
-  },
-  totalPages: {
-    type: Number,
-    default: 1
-  },
-  maxVisible: {
-    type: Number,
-    default: 5
-  }
+  currentPage: { type: Number, default: 1 },
+  totalPages: { type: Number, default: 1 },
+  maxVisible: { type: Number, default: 5 },
 })
 
 const emit = defineEmits(['change'])
@@ -47,10 +38,12 @@ const changePage = (page) => {
     <button
       type="button"
       :disabled="currentPage === 1"
-      class="page-btn"
+      class="page-btn nav-btn"
+      aria-label="Previous page"
       @click="changePage(currentPage - 1)"
     >
-      <i class="bi bi-chevron-left"></i>
+      <i class="bi bi-chevron-left" aria-hidden="true"></i>
+      <span>Previous</span>
     </button>
 
     <button
@@ -58,6 +51,8 @@ const changePage = (page) => {
       :key="page"
       type="button"
       :class="['page-btn', { active: page === currentPage }]"
+      :aria-label="`Go to page ${page}`"
+      :aria-current="page === currentPage ? 'page' : null"
       @click="changePage(page)"
     >
       {{ page }}
@@ -66,50 +61,12 @@ const changePage = (page) => {
     <button
       type="button"
       :disabled="currentPage === totalPages"
-      class="page-btn"
+      class="page-btn nav-btn"
+      aria-label="Next page"
       @click="changePage(currentPage + 1)"
     >
-      <i class="bi bi-chevron-right"></i>
+      <span>Next</span>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
     </button>
   </nav>
 </template>
-
-<style scoped>
-.pagination {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
-
-.page-btn {
-  min-width: 36px;
-  height: 36px;
-  padding: 0 0.75rem;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 10px;
-  cursor: pointer;
-  font-weight: 600;
-  transition: all 0.2s ease;
-}
-
-.page-btn:hover:not(:disabled) {
-  border-color: var(--primary);
-  color: var(--primary);
-  background: var(--primary-soft);
-}
-
-.page-btn.active {
-  background: var(--primary-gradient);
-  border-color: transparent;
-  color: #fff;
-  box-shadow: 0 8px 16px rgba(42, 125, 225, 0.22);
-}
-
-.page-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-</style>

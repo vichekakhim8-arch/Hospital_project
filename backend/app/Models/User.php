@@ -12,6 +12,8 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable;
 
+    public const SUPER_ADMIN_ROLES = ['super-admin', 'super admin', 'superadmin'];
+
     /**
      * The attributes that are mass assignable.
      *
@@ -21,6 +23,7 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'role',
     ];
 
     /**
@@ -41,4 +44,25 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
     ];
+
+    /**
+     * Determine if the user holds any of the given roles.
+     * Super Admin implicitly holds every role, so it passes any role check.
+     */
+    public function hasRole(...$roles): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        return in_array(strtolower((string) $this->role), array_map('strtolower', $roles), true);
+    }
+
+    /**
+     * Determine if the user is a Super Admin.
+     */
+    public function isSuperAdmin(): bool
+    {
+        return in_array(strtolower((string) $this->role), self::SUPER_ADMIN_ROLES, true);
+    }
 }

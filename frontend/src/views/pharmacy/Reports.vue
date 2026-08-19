@@ -1,30 +1,21 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Pharmacy Reports</h1>
-        <p class="page-subtitle">Insights on sales, inventory and dispensing performance.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-outline"><i class="bi bi-calendar3"></i> Last 30 days</button>
-        <button class="btn btn-primary"><i class="bi bi-download"></i> Export</button>
-      </div>
-    </div>
+    <PageHeader title="Pharmacy Reports" subtitle="Insights on sales, inventory and dispensing performance.">
+      <template #actions>
+        <button class="btn btn-outline" type="button" @click="toast.info('Showing reports for the last 30 days')"><i class="bi bi-calendar3" aria-hidden="true"></i> Last 30 days</button>
+        <button class="btn btn-primary" type="button" @click="toast.info('Report export is being prepared…')"><i class="bi bi-download" aria-hidden="true"></i> Export</button>
+      </template>
+    </PageHeader>
 
-    <div class="stat-grid">
-      <div class="stat-card"><div class="stat-icon" style="background:var(--primary)"><i class="bi bi-cash-coin"></i></div><div class="stat-body"><span class="stat-value">{{ currency(totalSales) }}</span><span class="stat-label">Total sales</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--success)"><i class="bi bi-capsule"></i></div><div class="stat-body"><span class="stat-value">{{ pharmacy.medicines.length }}</span><span class="stat-label">SKUs</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--warning)"><i class="bi bi-exclamation-triangle"></i></div><div class="stat-body"><span class="stat-value">{{ low }}</span><span class="stat-label">Low stock</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--purple)"><i class="bi bi-prescription2"></i></div><div class="stat-body"><span class="stat-value">{{ pharmacy.prescriptions.length }}</span><span class="stat-label">Prescriptions</span></div></div>
-    </div>
+    <DraggableStatGrid :cards="metricCards" storage-key="pharmacy-reports-card-order" />
 
     <div class="split-2">
       <div class="card">
         <div class="card-head"><div><h3>Sales by category</h3><div class="sub">Revenue contribution</div></div></div>
         <div class="chart-bars">
           <div v-for="c in categorySales" :key="c.id" class="bar-row">
-            <div class="bar-label"><span class="dot" :style="{background:c.color}"></span>{{ c.name }}</div>
-            <div class="bar-track"><div class="bar-fill" :style="{width:c.pct+'%', background:c.color}"></div></div>
+            <div class="bar-label"><span class="dot" :style="{background:c.color}" aria-hidden="true"></span>{{ c.name }}</div>
+            <div class="bar-track"><div class="bar-fill" :style="{width:c.pct+'%', background:c.color}" aria-hidden="true"></div></div>
             <div class="bar-val">{{ currency(c.value) }}</div>
           </div>
         </div>
@@ -33,10 +24,10 @@
       <div class="card">
         <div class="card-head"><div><h3>Payment mix</h3><div class="sub">Transactions by method</div></div></div>
         <div class="donut-wrap">
-          <div class="donut" :style="donutStyle"></div>
+          <div class="donut" :style="donutStyle" role="img" aria-label="Payment mix by method"></div>
           <div class="donut-legend">
             <div v-for="m in methodMix" :key="m.name" class="legend-row">
-              <span class="dot" :style="{background:m.color}"></span>
+              <span class="dot" :style="{background:m.color}" aria-hidden="true"></span>
               <span class="legend-name">{{ m.name }}</span>
               <span class="legend-val">{{ m.count }}</span>
             </div>
@@ -52,7 +43,7 @@
           <thead><tr><th>Medicine</th><th>Category</th><th class="text-right">Sold</th><th class="text-right">Revenue</th><th>Status</th></tr></thead>
           <tbody>
             <tr v-for="m in topMeds" :key="m.id">
-              <td data-label="Medicine"><div class="cell-user"><div class="avatar sm" :style="{background:catMeta(m.categoryId).color}"><i class="bi" :class="catMeta(m.categoryId).icon"></i></div><div class="name">{{ m.name }}</div></div></td>
+              <td data-label="Medicine"><div class="cell-user"><div class="avatar sm" :style="{background:catMeta(m.categoryId).color}"><i class="bi" :class="catMeta(m.categoryId).icon" aria-hidden="true"></i></div><div class="name">{{ m.name }}</div></div></td>
               <td data-label="Category"><span class="muted">{{ catName(m.categoryId) }}</span></td>
               <td data-label="Sold" class="text-right strong">{{ m.sold }}</td>
               <td data-label="Revenue" class="text-right strong">{{ currency(m.revenue) }}</td>
@@ -67,10 +58,22 @@
 
 <script setup>
 import { computed } from 'vue'
+import { useToast } from 'vue-toastification'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import PageHeader from '../../components/common/PageHeader.vue'
 import { pharmacy, currency, catName, catMeta, lowStockCount } from './data.js'
+
+const toast = useToast()
 
 const low = lowStockCount()
 const totalSales = computed(() => pharmacy.sales.reduce((s, x) => s + x.total, 0))
+
+const metricCards = computed(() => [
+  { id: 'total-sales', label: 'Total sales', value: currency(totalSales.value), icon: 'bi bi-cash-coin', color: 'var(--primary)' },
+  { id: 'skus', label: 'SKUs', value: pharmacy.medicines.length, icon: 'bi bi-capsule', color: 'var(--success)' },
+  { id: 'low-stock', label: 'Low stock', value: low, icon: 'bi bi-exclamation-triangle', color: 'var(--warning)' },
+  { id: 'prescriptions', label: 'Prescriptions', value: pharmacy.prescriptions.length, icon: 'bi bi-prescription2', color: 'var(--purple)' },
+])
 
 const categorySales = computed(() => {
   const map = {}
@@ -114,20 +117,20 @@ const topMeds = computed(() =>
 </script>
 
 <style scoped>
-.chart-bars { padding: 1.5rem; display: flex; flex-direction: column; gap: 0.9rem; }
-.bar-row { display: grid; grid-template-columns: 160px 1fr 90px; align-items: center; gap: 0.8rem; }
-.bar-label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--text); font-weight: 500; }
-.bar-label .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
-.bar-track { background: var(--gray-100); border-radius: 50px; height: 10px; overflow: hidden; }
+.chart-bars { padding: 1.25rem; display: flex; flex-direction: column; gap: 0.8rem; }
+.bar-row { display: grid; grid-template-columns: 150px 1fr 90px; align-items: center; gap: 0.75rem; }
+.bar-label { display: flex; align-items: center; gap: 0.45rem; font-size: 12.5px; color: var(--text); font-weight: 500; }
+.bar-label .dot { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
+.bar-track { background: var(--gray-100); border-radius: 50px; height: 8px; overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 50px; transition: width var(--transition); }
-.bar-val { text-align: right; font-weight: 700; color: var(--text-strong); font-size: 0.85rem; }
+.bar-val { text-align: right; font-weight: 700; color: var(--text-strong); font-size: 13px; }
 
-.donut-wrap { display: flex; align-items: center; gap: 1.5rem; padding: 1.5rem; flex-wrap: wrap; }
-.donut { width: 130px; height: 130px; border-radius: 50%; position: relative; flex-shrink: 0; }
-.donut::after { content: ''; position: absolute; inset: 26px; background: var(--surface); border-radius: 50%; }
-.donut-legend { flex: 1; min-width: 160px; }
-.legend-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0; font-size: 0.85rem; }
-.legend-row .dot { width: 12px; height: 12px; border-radius: 4px; }
+.donut-wrap { display: flex; align-items: center; gap: 1.25rem; padding: 1.25rem; flex-wrap: wrap; }
+.donut { width: 120px; height: 120px; border-radius: 50%; position: relative; flex-shrink: 0; }
+.donut::after { content: ''; position: absolute; inset: 24px; background: var(--surface); border-radius: 50%; }
+.donut-legend { flex: 1; min-width: 150px; }
+.legend-row { display: flex; align-items: center; gap: 0.55rem; padding: 0.35rem 0; font-size: 13px; }
+.legend-row .dot { width: 10px; height: 10px; border-radius: 3px; }
 .legend-name { flex: 1; }
 .legend-val { font-weight: 700; color: var(--text-strong); }
 

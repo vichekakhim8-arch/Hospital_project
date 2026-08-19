@@ -1,37 +1,36 @@
 <template>
   <div class="page">
-    <div class="page-header">
-      <div class="page-heading">
-        <h1 class="page-title">Patient Queue</h1>
-        <p class="page-subtitle">Live token management for the waiting area.</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-outline" @click="addWalkIn"><i class="bi bi-person-add"></i> Walk-in</button>
-        <button class="btn btn-primary" @click="callNext" :disabled="!hasWaiting"><i class="bi bi-volume-up"></i> Call Next</button>
-      </div>
-    </div>
+    <PageHeader title="Patient Queue" subtitle="Live token management for the waiting area.">
+      <template #actions>
+        <button class="btn btn-outline" type="button" @click="addWalkIn"><i class="bi bi-person-add" aria-hidden="true"></i> Walk-in</button>
+        <button class="btn btn-primary" type="button" @click="onCallNext" :disabled="!hasWaiting"><i class="bi bi-volume-up" aria-hidden="true"></i> Call Next</button>
+      </template>
+    </PageHeader>
 
-    <div class="stat-grid stat-compact">
-      <div class="stat-card"><div class="stat-icon" style="background:var(--primary)"><i class="bi bi-ticket-detailed"></i></div><div class="stat-body"><span class="stat-value">{{ reception.queue.length }}</span><span class="stat-label">In queue</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--warning)"><i class="bi bi-hourglass-split"></i></div><div class="stat-body"><span class="stat-value">{{ waitingCount }}</span><span class="stat-label">Waiting</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--purple)"><i class="bi bi-person-video3"></i></div><div class="stat-body"><span class="stat-value">{{ inConsult }}</span><span class="stat-label">In consult</span></div></div>
-      <div class="stat-card"><div class="stat-icon" style="background:var(--success)"><i class="bi bi-check2-circle"></i></div><div class="stat-body"><span class="stat-value">{{ avgWait }}m</span><span class="stat-label">Avg wait</span></div></div>
-    </div>
+    <DraggableStatGrid :cards="metricCards" storage-key="receptionist-queue-card-order" />
 
     <div class="now-serving card" v-if="current">
       <div class="ns-label">Now serving</div>
       <div class="ns-token">#{{ current.token }}</div>
       <div class="ns-info"><div class="ns-name">{{ current.patient }}</div><div class="ns-sub">{{ current.doctor }} · {{ current.reason }}</div></div>
       <div class="ns-actions">
-        <button class="btn btn-outline btn-sm" @click="complete(current)"><i class="bi bi-check2"></i> Complete</button>
-        <button class="btn btn-ghost btn-sm" @click="removeQ(current)"><i class="bi bi-x"></i></button>
+        <button class="btn btn-outline btn-sm" type="button" @click="complete(current)"><i class="bi bi-check2" aria-hidden="true"></i> Complete</button>
+        <IconButton icon="bi bi-x" label="Remove from queue" tone="danger" @click="openRemove(current)" />
       </div>
     </div>
-    <div v-else class="now-serving card empty-ns"><i class="bi bi-emoji-smile"></i><span>No patient in consultation</span></div>
+    <div v-else class="now-serving card empty-ns"><i class="bi bi-emoji-smile" aria-hidden="true"></i><span>No patient in consultation</span></div>
 
     <div class="toolbar">
-      <div class="search-bar"><i class="bi bi-search"></i><input class="form-control" v-model="search" placeholder="Search queue..." /></div>
-      <select class="form-select" v-model="filter"><option value="">All</option><option value="waiting">Waiting</option><option value="in-consultation">In consultation</option></select>
+      <SearchInput v-model="search" placeholder="Search queue…" label="Search queue" />
+      <select class="form-select" v-model="filter" aria-label="Filter queue">
+        <option value="">All</option>
+        <option value="waiting">Waiting</option>
+        <option value="in-consultation">In consultation</option>
+      </select>
+      <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
+        <i class="bi bi-x-circle" aria-hidden="true"></i>
+        Clear Filters
+      </button>
     </div>
 
     <div class="q-grid">
@@ -42,40 +41,72 @@
         </div>
         <div class="q-card-name">{{ q.patient }}</div>
         <div class="q-card-sub">{{ q.doctor }}</div>
-        <div class="q-card-reason"><i class="bi bi-clipboard-pulse"></i> {{ q.reason }}</div>
+        <div class="q-card-reason"><i class="bi bi-clipboard-pulse" aria-hidden="true"></i> {{ q.reason }}</div>
         <div class="q-card-foot">
-          <span class="q-wait"><i class="bi bi-clock"></i> {{ q.waited }}m waited</span>
+          <span class="q-wait"><i class="bi bi-clock" aria-hidden="true"></i> {{ q.waited }}m waited</span>
           <div class="row-actions">
-            <button v-if="q.status==='waiting'" class="btn btn-ghost btn-sm" @click="serve(q)"><i class="bi bi-play-fill"></i></button>
-            <button class="btn btn-ghost btn-sm" @click="removeQ(q)"><i class="bi bi-x"></i></button>
+            <IconButton v-if="q.status==='waiting'" icon="bi bi-play-fill" label="Serve patient" @click="serve(q)" />
+            <IconButton icon="bi bi-x" label="Remove from queue" tone="danger" @click="openRemove(q)" />
           </div>
         </div>
       </div>
-      <div v-if="!filtered.length" class="empty-state" style="grid-column:1/-1"><i class="bi bi-people"></i><p>Queue is empty</p></div>
+      <div v-if="!filtered.length" class="empty-wrap">
+        <EmptyState icon="bi bi-people" title="Queue is empty" message="No patients in the queue right now." />
+      </div>
     </div>
 
     <AppModal v-model="showWalk" title="Add walk-in">
-      <form class="rec-form" @submit.prevent="saveWalk">
-        <div class="form-group"><label class="form-label">Patient name</label><input class="form-control" v-model="walk.patient" required /></div>
-        <div class="form-group"><label class="form-label">Doctor</label><select class="form-control form-select" v-model="walk.doctor"><option v-for="d in reception.doctors" :key="d.id" :value="d.name">{{ d.name }}</option></select></div>
-        <div class="form-group"><label class="form-label">Reason</label><input class="form-control" v-model="walk.reason" placeholder="e.g. Fever" /></div>
+      <form class="rec-form" @submit.prevent="saveWalk" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="w-patient">Patient name</label>
+          <input id="w-patient" class="form-control" :class="{ 'is-invalid': errors.patient }" v-model="walk.patient" placeholder="e.g. John Doe" />
+          <div v-if="errors.patient" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient }}</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="w-doctor">Doctor</label>
+          <select id="w-doctor" class="form-control form-select" v-model="walk.doctor"><option v-for="d in reception.doctors" :key="d.id" :value="d.name">{{ d.name }}</option></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="w-reason">Reason</label>
+          <input id="w-reason" class="form-control" v-model="walk.reason" placeholder="e.g. Fever" />
+        </div>
       </form>
-      <div class="modal-foot">
-        <button class="btn btn-outline" @click="showWalk=false">Cancel</button>
-        <button class="btn btn-primary" @click="saveWalk"><i class="bi bi-check2"></i> Add to queue</button>
-      </div>
+      <template #footer>
+        <button class="btn btn-ghost" type="button" @click="showWalk = false">Cancel</button>
+        <button class="btn btn-primary" type="button" @click="saveWalk"><i class="bi bi-check2" aria-hidden="true"></i> Add to queue</button>
+      </template>
     </AppModal>
+
+    <ConfirmDialog
+      v-model="showRemove"
+      title="Remove from queue?"
+      :message="`Remove ${removeTarget?.patient || 'this patient'} from the queue? This cannot be undone.`"
+      confirm-text="Remove"
+      @confirm="confirmRemove"
+    />
   </div>
 </template>
 
 <script setup>
 import { ref, computed } from 'vue'
+import { useToast } from 'vue-toastification'
+import PageHeader from '../../components/common/PageHeader.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import SearchInput from '../../components/common/SearchInput.vue'
+import IconButton from '../../components/common/IconButton.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 import AppModal from '../../components/common/AppModal.vue'
+import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import { reception, statusBadge, statusLabel, addToQueue, callNext } from './data.js'
+
+const toast = useToast()
 
 const search = ref('')
 const filter = ref('')
 const showWalk = ref(false)
+const showRemove = ref(false)
+const removeTarget = ref(null)
+const errors = ref({})
 const walk = ref({ patient: '', doctor: '', reason: '' })
 
 const waitingCount = computed(() => reception.queue.filter((q) => q.status === 'waiting').length)
@@ -87,6 +118,13 @@ const avgWait = computed(() => {
   return w.length ? Math.round(w.reduce((s, q) => s + q.waited, 0) / w.length) : 0
 })
 
+const metricCards = computed(() => [
+  { id: 'in-queue', label: 'In queue', value: reception.queue.length, icon: 'bi bi-ticket-detailed', color: 'var(--primary)' },
+  { id: 'waiting', label: 'Waiting', value: waitingCount.value, icon: 'bi bi-hourglass-split', color: 'var(--warning)' },
+  { id: 'in-consult', label: 'In consult', value: inConsult.value, icon: 'bi bi-person-video3', color: 'var(--purple)' },
+  { id: 'avg-wait', label: 'Avg wait', value: `${avgWait.value}m`, icon: 'bi bi-check2-circle', color: 'var(--success)' },
+])
+
 const filtered = computed(() =>
   reception.queue.filter(
     (q) =>
@@ -95,19 +133,59 @@ const filtered = computed(() =>
   )
 )
 
-function addWalkIn() { walk.value = { patient: '', doctor: reception.doctors[0].name, reason: '' }; showWalk.value = true }
+const hasActiveFilters = computed(() => Boolean(search.value || filter.value))
+
+const resetFilters = () => {
+  search.value = ''
+  filter.value = ''
+}
+
+function addWalkIn() {
+  walk.value = { patient: '', doctor: reception.doctors[0].name, reason: '' }
+  errors.value = {}
+  showWalk.value = true
+}
+
 function saveWalk() {
+  if (!walk.value.patient.trim()) {
+    errors.value = { patient: 'Patient name is required' }
+    return
+  }
+  errors.value = {}
   addToQueue(walk.value)
+  toast.success('Walk-in added to queue')
   showWalk.value = false
 }
-function serve(q) { q.status = 'in-consultation' }
-function complete(q) { reception.queue = reception.queue.filter((x) => x.id !== q.id) }
-function removeQ(q) { reception.queue = reception.queue.filter((x) => x.id !== q.id) }
+
+function onCallNext() {
+  const next = callNext()
+  if (next) toast.info(`Calling #${next.token} — ${next.patient}`)
+}
+
+function serve(q) {
+  q.status = 'in-consultation'
+  toast.info(`${q.patient} moved to consultation`)
+}
+
+function complete(q) {
+  reception.queue = reception.queue.filter((x) => x.id !== q.id)
+  toast.success(`${q.patient} completed and removed from queue`)
+}
+
+function openRemove(q) {
+  removeTarget.value = q
+  showRemove.value = true
+}
+
+function confirmRemove() {
+  reception.queue = reception.queue.filter((x) => x.id !== removeTarget.value.id)
+  toast.info(`${removeTarget.value.patient} removed from queue`)
+  showRemove.value = false
+  removeTarget.value = null
+}
 </script>
 
 <style scoped>
-.stat-compact .stat-card { padding: 1rem 1.25rem; }
-
 .now-serving { display: flex; align-items: center; gap: 1rem; padding: 1.25rem 1.5rem; margin-bottom: 1.25rem; border-left: 4px solid var(--primary); }
 .ns-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); font-weight: 700; }
 .ns-token { font-size: 2rem; font-weight: 800; color: var(--primary); line-height: 1; min-width: 70px; }
@@ -132,6 +210,7 @@ function removeQ(q) { reception.queue = reception.queue.filter((x) => x.id !== q
 .q-wait { font-size: 0.75rem; color: var(--text-muted); }
 .q-wait i { margin-right: 0.25rem; }
 
+.empty-wrap { grid-column: 1 / -1; }
+
 .rec-form .form-group { margin-bottom: 0.9rem; }
-.modal-foot { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
 </style>

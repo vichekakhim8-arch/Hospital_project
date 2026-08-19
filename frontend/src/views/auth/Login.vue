@@ -1,17 +1,5 @@
 <template>
   <div class="auth-card">
-    <transition name="toast">
-      <div
-        v-if="toast.show"
-        class="toast-custom"
-        :class="toast.type === 'success' ? 'toast-success' : 'toast-error'"
-        role="alert"
-      >
-        <i :class="toast.type === 'success' ? 'bi bi-check-circle-fill' : 'bi bi-exclamation-triangle-fill'"></i>
-        <span>{{ toast.message }}</span>
-      </div>
-    </transition>
-
     <!-- Brand -->
     <div class="brand">
       <div class="brand-logo">
@@ -20,10 +8,6 @@
       <h1 class="brand-name">Smart <span>Hospital</span></h1>
       <p class="brand-tagline">Healthcare Management System</p>
     </div>
-
-    <!-- Welcome
-    <h2 class="welcome-heading">Welcome Back</h2>
-    <p class="welcome-sub">Sign in to your account to continue</p> -->
 
     <!-- Form -->
     <form @submit.prevent="handleLogin" novalidate>
@@ -41,9 +25,9 @@
           @input="onInput('email')"
         />
         <label for="email">Email</label>
-        <i class="bi bi-envelope input-icon"></i>
-        <div v-if="touched.email && errors.email" class="invalid-feedback-custom">
-          <i class="bi bi-exclamation-circle"></i> {{ errors.email }}
+        <i class="bi bi-envelope input-icon" aria-hidden="true"></i>
+        <div v-if="touched.email && errors.email" class="invalid-feedback">
+          <i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.email }}
         </div>
       </div>
 
@@ -65,13 +49,12 @@
           type="button"
           class="toggle-password"
           @click="showPassword = !showPassword"
-          tabindex="-1"
           :aria-label="showPassword ? 'Hide password' : 'Show password'"
         >
-          <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+          <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'" aria-hidden="true"></i>
         </button>
-        <div v-if="touched.password && errors.password" class="invalid-feedback-custom">
-          <i class="bi bi-exclamation-circle"></i> {{ errors.password }}
+        <div v-if="touched.password && errors.password" class="invalid-feedback">
+          <i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.password }}
         </div>
       </div>
 
@@ -79,17 +62,34 @@
       <div class="form-options">
         <label class="remember">
           <input class="remember-input" type="checkbox" id="remember" v-model="form.remember" />
-          <span class="remember-label" for="remember">Remember me</span>
+          <span class="remember-label">Remember me</span>
         </label>
         <RouterLink to="/forgot-password" class="forgot-link">Forgot Password?</RouterLink>
       </div>
 
       <!-- Submit -->
-      <button type="submit" class="btn-auth" :disabled="loading">
-        <span v-if="loading" class="spinner"></span>
-        <template v-else><i class="bi bi-box-arrow-in-right"></i> Sign In</template>
+      <button type="submit" class="btn btn-primary btn-auth" :disabled="loading">
+        <span v-if="loading" class="btn-spinner" aria-hidden="true"></span>
+        <template v-else><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Sign In</template>
       </button>
     </form>
+
+    <!-- Demo accounts -->
+    <div class="demo-hint">
+      <span class="demo-hint-label">Demo access</span>
+      <div class="demo-chips">
+        <button
+          v-for="acc in demoAccounts"
+          :key="acc.email"
+          type="button"
+          class="demo-chip"
+          @click="fillDemo(acc)"
+          :title="`Sign in as ${acc.label}`"
+        >
+          {{ acc.label }}
+        </button>
+      </div>
+    </div>
 
     <!-- Register -->
     <div class="secondary-link">
@@ -100,32 +100,37 @@
 
 <script setup>
 import { ref, reactive } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
+import { useToast } from 'vue-toastification'
+import { useAuthStore, getDashboardRouteForRole } from '../../stores/authStore'
 import logo from '../../assets/logo.png'
+
+const router = useRouter()
+const authStore = useAuthStore()
+const toast = useToast()
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-const form = reactive({
-  email: '',
-  password: '',
-  remember: false,
-})
-
+const form = reactive({ email: '', password: '', remember: false })
 const errors = reactive({ email: '', password: '' })
 const touched = reactive({ email: false, password: false })
-
-const toast = reactive({ show: false, type: 'success', message: '' })
-let toastTimer = null
 
 const loading = ref(false)
 const showPassword = ref(false)
 
-function showToast(message, type = 'success') {
-  clearTimeout(toastTimer)
-  toast.message = message
-  toast.type = type
-  toast.show = true
-  toastTimer = setTimeout(() => (toast.show = false), 4000)
+const demoAccounts = [
+  { label: 'Super Admin', email: 'superadmin@smart-hospital.com', password: 'superadmin123', role: 'Super Admin' },
+  { label: 'Admin', email: 'admin@smart-hospital.com', password: 'admin123', role: 'Admin' },
+  { label: 'Doctor', email: 'doctor@smart-hospital.com', password: 'doctor123', role: 'Doctor' },
+  { label: 'Nurse', email: 'nurse@smart-hospital.com', password: 'nurse123', role: 'Nurse' },
+  { label: 'Pharmacy', email: 'pharmacy@smart-hospital.com', password: 'pharmacy123', role: 'Pharmacy' },
+  { label: 'Reception', email: 'reception@smart-hospital.com', password: 'reception123', role: 'Receptionist' },
+  { label: 'Patient', email: 'patient@smart-hospital.com', password: 'patient123', role: 'Patient' },
+]
+
+const fillDemo = (acc) => {
+  form.email = acc.email
+  form.password = acc.password
 }
 
 function validateField(field) {
@@ -159,36 +164,51 @@ function validateAll() {
 }
 
 async function mockLogin() {
-  await new Promise((resolve) => setTimeout(resolve, 1200))
+  await new Promise((resolve) => setTimeout(resolve, 900))
 }
 
 async function handleLogin() {
   if (loading.value) return
   if (!validateAll()) return
 
+  const email = form.email.trim().toLowerCase()
+  const name = email.split('@')[0].replace(/[._-]/g, ' ')
+  const account = demoAccounts.find((a) => a.email === email && a.password === form.password)
+
+  if (!account) {
+    toast.error('Invalid email or password. Please try again.')
+    return
+  }
+
+  const role = account.role
+
   loading.value = true
   try {
     await mockLogin()
-    showToast('Login successful! Redirecting…', 'success')
+    await authStore.login({ name, email, role })
+
+    const redirectPath = getDashboardRouteForRole(role)
+    toast.success('Login successful! Redirecting…')
+    setTimeout(() => router.push(redirectPath), 450)
   } catch (e) {
-    showToast('Invalid email or password. Please try again.', 'error')
+    toast.error('Invalid email or password. Please try again.')
   } finally {
     loading.value = false
   }
 }
 
 function onRegister() {
-  showToast('Registration page coming soon!', 'success')
+  router.push('/register')
 }
 </script>
 
 <style scoped>
 .auth-card {
-  background: #ffffff;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  padding: 2.5rem 2rem 2rem;
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 2.25rem 2rem 1.75rem;
+  border: 1px solid var(--border);
 }
 
 /* ── Brand ── */
@@ -197,20 +217,20 @@ function onRegister() {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
   margin-bottom: 1.5rem;
 }
 
 .brand-logo {
-  width: 76px;
-  height: 76px;
+  width: 64px;
+  height: 64px;
   background: #ffffff;
-  border: 1px solid var(--gray-200);
-  border-radius: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.18);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.16);
   overflow: hidden;
   margin-bottom: 0.35rem;
 }
@@ -219,15 +239,15 @@ function onRegister() {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  padding: 10px;
+  padding: 8px;
 }
 
 .brand-name {
   font-weight: 700;
-  font-size: 1.5rem;
+  font-size: 22px;
   letter-spacing: -0.02em;
-  color: var(--navy);
-  line-height: 1.1;
+  color: var(--text-strong);
+  line-height: 1.15;
 }
 
 .brand-name span {
@@ -235,53 +255,34 @@ function onRegister() {
 }
 
 .brand-tagline {
-  font-size: 0.8rem;
+  font-size: 13px;
   font-weight: 400;
-  color: var(--gray-500);
-}
-
-/* ── Welcome ── */
-.welcome-heading {
-  font-weight: 700;
-  font-size: 1.5rem;
-  letter-spacing: -0.02em;
-  color: var(--navy);
-  text-align: center;
-  margin-bottom: 0.25rem;
-}
-
-.welcome-sub {
-  color: var(--gray-500);
-  font-size: 0.95rem;
-  text-align: center;
-  margin-bottom: 1.75rem;
+  color: var(--text-muted);
 }
 
 /* ── Floating label form ── */
 .form-floating-custom {
   position: relative;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.1rem;
 }
 
 .form-floating-custom .form-control {
-  height: 56px;
+  height: 46px;
   width: 100%;
-  padding: 1.5rem 2.75rem 0.5rem 1rem;
-  border: 1.5px solid var(--gray-200);
-  border-radius: 12px;
-  font-size: 0.95rem;
-  font-weight: 450;
+  padding: 1.15rem 2.6rem 0.3rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 400;
   background: var(--gray-50);
-  color: var(--gray-800);
+  color: var(--text-strong);
   transition: border var(--transition), box-shadow var(--transition), background var(--transition);
-  box-shadow: var(--shadow-input);
 }
 
 .form-floating-custom .form-control:focus {
   border-color: var(--primary);
-  background: #ffffff;
-  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.12), var(--shadow-input);
-  outline: none;
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--primary-soft);
 }
 
 .form-floating-custom .form-control::placeholder {
@@ -289,38 +290,40 @@ function onRegister() {
 }
 
 .form-floating-custom .form-control.is-invalid {
-  border-color: #dc3545;
-  box-shadow: 0 0 0 4px rgba(220, 53, 69, 0.10);
+  border-color: var(--danger);
+}
+
+.form-floating-custom .form-control.is-invalid:focus {
+  box-shadow: 0 0 0 3px var(--danger-soft);
 }
 
 .form-floating-custom label {
   position: absolute;
-  left: 1rem;
+  left: 0.9rem;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.95rem;
-  font-weight: 450;
+  font-size: 14px;
+  font-weight: 400;
   color: var(--gray-400);
   pointer-events: none;
   transition: all var(--transition);
-  transform-origin: left center;
 }
 
 .form-floating-custom .form-control:focus ~ label,
 .form-floating-custom .form-control:not(:placeholder-shown) ~ label {
-  top: 0.6rem;
-  transform: translateY(0) scale(0.78);
+  top: 0.45rem;
+  transform: translateY(0) scale(0.8);
   color: var(--primary);
   font-weight: 500;
 }
 
 .form-floating-custom .input-icon {
   position: absolute;
-  right: 1rem;
+  right: 0.9rem;
   top: 50%;
   transform: translateY(-50%);
   color: var(--gray-400);
-  font-size: 1.1rem;
+  font-size: 1rem;
   pointer-events: none;
   transition: color var(--transition);
 }
@@ -331,38 +334,27 @@ function onRegister() {
 
 .form-floating-custom .toggle-password {
   position: absolute;
-  right: 1rem;
+  right: 0.75rem;
   top: 50%;
   transform: translateY(-50%);
   background: none;
   border: none;
   color: var(--gray-400);
-  font-size: 1.1rem;
-  padding: 0.25rem;
+  font-size: 1rem;
+  padding: 0.3rem;
   cursor: pointer;
   transition: color var(--transition);
   z-index: 2;
+  border-radius: 6px;
 }
 
 .form-floating-custom .toggle-password:hover {
   color: var(--gray-600);
 }
 
-.form-floating-custom .toggle-password:focus {
-  outline: none;
-}
-
-.invalid-feedback-custom {
-  font-size: 0.8rem;
-  color: #dc3545;
-  margin-top: 0.35rem;
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.invalid-feedback-custom i {
-  font-size: 0.9rem;
+.form-floating-custom .toggle-password:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* ── Options ── */
@@ -372,7 +364,7 @@ function onRegister() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
-  margin: 0.5rem 0 1.5rem;
+  margin: 0.4rem 0 1.1rem;
 }
 
 .remember {
@@ -384,8 +376,8 @@ function onRegister() {
 }
 
 .remember-input {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 5px;
   border: 1.5px solid var(--gray-300);
   background: #fff;
@@ -405,29 +397,29 @@ function onRegister() {
 .remember-input:checked::after {
   content: '';
   position: absolute;
-  left: 5px;
+  left: 4px;
   top: 1px;
   width: 5px;
-  height: 10px;
+  height: 9px;
   border: solid #fff;
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
 
-.remember-input:focus {
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.20);
+.remember-input:focus-visible {
+  box-shadow: 0 0 0 3px var(--primary-soft);
   border-color: var(--primary);
 }
 
 .remember-label {
-  font-size: 0.9rem;
-  font-weight: 450;
-  color: var(--gray-600);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
 .forgot-link {
-  font-size: 0.9rem;
+  font-size: 14px;
   font-weight: 500;
   color: var(--primary);
   text-decoration: none;
@@ -442,59 +434,58 @@ function onRegister() {
 /* ── Primary button ── */
 .btn-auth {
   width: 100%;
-  height: 54px;
-  border: none;
-  border-radius: 12px;
-  background: var(--primary);
-  color: #fff;
+  height: 44px;
+  font-size: 14.5px;
+  border-radius: 10px;
+}
+
+/* ── Demo hint ── */
+.demo-hint {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px dashed var(--border);
+}
+
+.demo-hint-label {
+  display: block;
+  font-size: 11px;
   font-weight: 600;
-  font-size: 1rem;
-  letter-spacing: 0.2px;
-  transition: all var(--transition);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
+}
+
+.demo-chips {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.6rem;
-  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.30);
-  position: relative;
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
-.btn-auth:hover:not(:disabled) {
-  background: var(--primary-dark);
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px rgba(37, 99, 235, 0.35);
+.demo-chip {
+  border: 1px solid var(--border);
+  background: var(--gray-50);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 50px;
+  cursor: pointer;
+  transition: all var(--transition);
 }
 
-.btn-auth:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.btn-auth:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
-}
-
-.btn-auth .spinner {
-  width: 22px;
-  height: 22px;
-  border: 2.5px solid rgba(255, 255, 255, 0.25);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.demo-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
 }
 
 /* ── Secondary link ── */
 .secondary-link {
   text-align: center;
-  margin-top: 1.5rem;
-  font-size: 0.95rem;
-  color: var(--gray-500);
+  margin-top: 1.25rem;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 
 .secondary-link a {
@@ -509,140 +500,21 @@ function onRegister() {
   text-decoration: underline;
 }
 
-/* ── Toast ── */
-.toast-custom {
-  position: fixed;
-  top: 1.25rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 1080;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.8rem 1.1rem;
-  border-radius: 12px;
-  font-size: 0.92rem;
-  font-weight: 500;
-  max-width: calc(100% - 2rem);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
-  color: #fff;
-}
-
-.toast-success {
-  background: #16a34a;
-}
-
-.toast-error {
-  background: #dc2626;
-}
-
-.toast-custom i {
-  font-size: 1.15rem;
-}
-
-.toast-enter-active,
-.toast-leave-active {
-  transition: all 0.3s ease;
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateX(-50%) translateY(-12px);
-}
-
 /* ── Responsive ── */
 @media (max-width: 480px) {
   .auth-card {
     padding: 1.75rem 1.25rem 1.5rem;
+    border-radius: var(--radius);
+  }
+
+  .brand-logo {
+    width: 56px;
+    height: 56px;
     border-radius: 14px;
   }
 
-  .brand-logo {
-    width: 64px;
-    height: 64px;
-    border-radius: 18px;
-  }
-
   .brand-name {
-    font-size: 1.3rem;
-  }
-
-  .welcome-heading {
-    font-size: 1.3rem;
-  }
-
-  .form-floating-custom .form-control {
-    height: 52px;
-    font-size: 0.9rem;
-  }
-
-  .btn-primary {
-    height: 50px;
-    font-size: 0.95rem;
-  }
-
-  .form-options {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-  }
-}
-
-/* ── Dark mode ── */
-@media (prefers-color-scheme: dark) {
-  .auth-card {
-    background: #1e293b;
-    border-color: rgba(255, 255, 255, 0.06);
-  }
-
-  .brand-logo {
-    background: #ffffff;
-  }
-
-  .brand-name {
-    color: #f1f5f9;
-  }
-
-  .welcome-heading {
-    color: #f1f5f9;
-  }
-
-  .welcome-sub {
-    color: #94a3b8;
-  }
-
-  .form-floating-custom .form-control {
-    background: #0f172a;
-    border-color: #334155;
-    color: #e2e8f0;
-  }
-
-  .form-floating-custom .form-control:focus {
-    background: #1e293b;
-    border-color: var(--primary);
-  }
-
-  .form-floating-custom label {
-    color: #64748b;
-  }
-
-  .form-check-label {
-    color: #94a3b8;
-  }
-
-  .secondary-link {
-    color: #94a3b8;
-  }
-
-  .form-floating-custom .input-icon,
-  .form-floating-custom .toggle-password {
-    color: #475569;
-  }
-
-  .form-floating-custom .form-control:focus ~ .input-icon,
-  .form-floating-custom .toggle-password:hover {
-    color: var(--primary);
+    font-size: 20px;
   }
 }
 </style>
