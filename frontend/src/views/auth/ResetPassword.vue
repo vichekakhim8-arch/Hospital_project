@@ -89,10 +89,13 @@
 
 <script setup>
 import { ref, reactive } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
+import { resetPassword } from '../../services/authService'
 import logo from '../../assets/logo.png'
 
+const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -127,9 +130,20 @@ function validateAll() {
 async function handleReset() {
   if (loading.value || !validateAll()) return
   loading.value = true
-  await new Promise((r) => setTimeout(r, 1100))
-  loading.value = false
-  toast.success('Password reset link sent (demo).')
+  try {
+    await resetPassword({
+      email: form.email,
+      password: form.password,
+      password_confirmation: form.confirm,
+      token: route.query.token || '',
+    })
+    toast.success('Password reset successfully. Please sign in.')
+    setTimeout(() => router.push('/login'), 800)
+  } catch (e) {
+    toast.error(e.message || 'Something went wrong. Please try again.')
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 

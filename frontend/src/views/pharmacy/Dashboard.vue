@@ -18,97 +18,106 @@
       view-storage-key="pharmacy-dashboard-view"
     />
 
-    <DraggableStatGrid
-      :cards="filteredCards"
-      storage-key="pharmacy-dashboard-card-order"
-      :view="gridView"
-      :search="searchQuery"
-    />
+    <LoadingState v-if="loading" text="Loading pharmacy dashboard…" />
 
-    <div class="split-2">
-      <div class="card">
+    <template v-else>
+      <DraggableStatGrid
+        :cards="filteredCards"
+        storage-key="pharmacy-dashboard-card-order"
+        :view="gridView"
+        :search="searchQuery"
+      />
+
+      <div class="split-2">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Low stock watchlist</h3><div class="sub">Reorder before running out</div></div>
+            <router-link to="/pharmacy/medicines" class="btn btn-ghost btn-sm">View all</router-link>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table responsive">
+              <thead><tr><th>Medicine</th><th>Category</th><th class="text-right">Stock</th><th class="text-right">Min</th></tr></thead>
+              <tbody>
+                <tr v-for="m in lowStockList" :key="m.id">
+                  <td data-label="Medicine"><div class="cell-user"><div class="avatar sm" style="background: var(--danger)"><i class="bi bi-capsule" aria-hidden="true"></i></div><div class="name">{{ m.name }}</div></div></td>
+                  <td data-label="Category"><span class="muted">{{ m.category?.name || '—' }}</span></td>
+                  <td data-label="Stock" class="text-right"><span class="badge badge-danger">{{ m.stock_quantity }}</span></td>
+                  <td data-label="Min" class="text-right muted">{{ m.reorder_level }}</td>
+                </tr>
+                <tr v-if="!lowStockList.length"><td colspan="4"><EmptyState icon="bi bi-emoji-smile" title="Stock is healthy" message="All stock levels are above minimum." /></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Sales — last 7 days</h3><div class="sub">Daily revenue</div></div>
+          </div>
+          <div class="week-chart">
+            <div v-for="day in weekSales" :key="day.date" class="week-col">
+              <span class="week-val">{{ formatCurrency(day.total) }}</span>
+              <div class="week-bar"><span :style="{ height: dayHeight(day.total) + '%' }" aria-hidden="true"></span></div>
+              <span class="week-date">{{ formatDate(day.date) }}</span>
+              <span class="week-count">{{ day.count }} sales</span>
+            </div>
+            <EmptyState v-if="!weekSales.length" icon="bi bi-graph-up" title="No sales data" message="Sales from the last 7 days will appear here." />
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt-3">
         <div class="card-head">
-          <div><h3>Low stock watchlist</h3><div class="sub">Reorder before running out</div></div>
-          <router-link to="/pharmacy/medicines" class="btn btn-ghost btn-sm">View all</router-link>
+          <div><h3>Recent sales</h3><div class="sub">Latest transactions</div></div>
+          <router-link to="/pharmacy/sales" class="btn btn-ghost btn-sm">All sales</router-link>
         </div>
         <div class="table-wrap">
           <table class="data-table responsive">
-            <thead><tr><th>Medicine</th><th>Category</th><th class="text-right">Stock</th><th class="text-right">Min</th></tr></thead>
+            <thead><tr><th>Invoice</th><th>Cashier</th><th>Method</th><th class="text-right">Total</th><th>Date</th></tr></thead>
             <tbody>
-              <tr v-for="m in lowStockList" :key="m.id">
-                <td data-label="Medicine"><div class="cell-user"><div class="avatar sm" :style="{background:catMeta(m.categoryId).color}"><i class="bi" :class="catMeta(m.categoryId).icon" aria-hidden="true"></i></div><div class="name">{{ m.name }}</div></div></td>
-                <td data-label="Category"><span class="muted">{{ catName(m.categoryId) }}</span></td>
-                <td data-label="Stock" class="text-right"><span class="badge badge-danger">{{ m.stock }} {{ m.unit }}</span></td>
-                <td data-label="Min" class="text-right muted">{{ m.min }}</td>
+              <tr v-for="s in recentSales" :key="s.id">
+                <td data-label="Invoice"><span class="strong">{{ s.invoice_number }}</span></td>
+                <td data-label="Cashier">{{ s.cashier?.name || '—' }}</td>
+                <td data-label="Method"><span class="badge" :class="methodBadge(s.payment_method)">{{ s.payment_method }}</span></td>
+                <td data-label="Total" class="text-right strong">{{ formatCurrency(s.total) }}</td>
+                <td data-label="Date"><span class="muted">{{ formatDateTime(s.created_at) }}</span></td>
               </tr>
-              <tr v-if="!lowStockList.length"><td colspan="4"><EmptyState icon="bi bi-emoji-smile" title="Stock is healthy" message="All stock levels are above minimum." /></td></tr>
+              <tr v-if="!recentSales.length"><td colspan="5"><EmptyState icon="bi bi-receipt" title="No sales yet" message="Sales made at the POS will appear here." /></td></tr>
             </tbody>
           </table>
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-head">
-          <div><h3>Inventory value</h3><div class="sub">By purchase cost</div></div>
-        </div>
-        <div class="dash-donut">
-          <div class="donut" :style="donutStyle" role="img" aria-label="Inventory value by category"></div>
-          <div class="donut-legend">
-            <div v-for="c in categoryValues" :key="c.id" class="legend-row">
-              <span class="dot" :style="{background:c.color}" aria-hidden="true"></span>
-              <span class="legend-name">{{ c.name }}</span>
-              <span class="legend-val">{{ currency(c.value) }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card mt-3">
-      <div class="card-head">
-        <div><h3>Recent sales</h3><div class="sub">Latest transactions</div></div>
-        <router-link to="/pharmacy/sales" class="btn btn-ghost btn-sm">All sales</router-link>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table responsive">
-          <thead><tr><th>Invoice</th><th>Customer</th><th>Method</th><th class="text-right">Total</th><th>Date</th></tr></thead>
-          <tbody>
-            <tr v-for="s in pharmacy.sales.slice(0,5)" :key="s.id">
-              <td data-label="Invoice"><span class="strong">{{ s.invoice }}</span></td>
-              <td data-label="Customer">{{ s.customer }}</td>
-              <td data-label="Method"><span class="badge" :class="methodBadge(s.method)">{{ s.method }}</span></td>
-              <td data-label="Total" class="text-right strong">{{ currency(s.total) }}</td>
-              <td data-label="Date"><span class="muted">{{ s.date }}</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted } from 'vue'
+import { useToast } from 'vue-toastification'
 import { useAuthStore } from '../../stores/authStore'
-import { getGreeting, getTodayLabel } from '../../utils/formatters'
+import { usePharmacyStore } from '../../stores/pharmacyStore'
+import { getGreeting, getTodayLabel, formatCurrency, formatDate, formatDateTime } from '../../utils/formatters'
 import DashboardHeader from '../../components/common/DashboardHeader.vue'
 import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
 import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
-import { pharmacy, currency, catName, catMeta, todaySales } from './data.js'
+import LoadingState from '../../components/common/LoadingState.vue'
 
+const toast = useToast()
 const auth = useAuthStore()
+const store = usePharmacyStore()
 
 const greeting = computed(() => getGreeting(auth.user?.name))
 const subtitle = computed(() => `Inventory health, sales and dispensing — ${getTodayLabel()}`)
 
 const selectedRange = ref('This Week')
-
-/* ── Toolbar state (search / category / view) ── */
 const searchQuery = ref('')
 const activeCategory = ref('All')
 const gridView = ref('grid')
+
+const loading = computed(() => store.loading)
+const dashboard = computed(() => store.dashboard || {})
 
 const categories = computed(() => ['All', ...new Set(metricCards.value.map((card) => card.group))])
 const filteredCards = computed(() => {
@@ -116,84 +125,83 @@ const filteredCards = computed(() => {
   return metricCards.value.filter((card) => card.group === activeCategory.value)
 })
 
-const lowStockList = computed(() => pharmacy.medicines.filter((m) => m.stock <= m.min))
+const metricCards = computed(() => [
+  { id: 'total-medicines', label: 'Total Medicines', value: dashboard.value.total_medicines ?? 0, icon: 'bi bi-capsule', color: 'var(--primary)', group: 'Inventory' },
+  { id: 'low-stock', label: 'Low Stock Items', value: dashboard.value.low_stock_items ?? 0, icon: 'bi bi-exclamation-triangle', color: 'var(--danger)', group: 'Inventory' },
+  { id: 'stock-value', label: 'Stock Value', value: formatCurrency(dashboard.value.stock_value), icon: 'bi bi-cash-stack', color: 'var(--purple)', group: 'Inventory' },
+  { id: 'today-sales', label: "Today's Sales", value: dashboard.value.today_sales ?? 0, icon: 'bi bi-receipt', color: 'var(--info)', group: 'Sales' },
+  { id: 'today-revenue', label: "Today's Revenue", value: formatCurrency(dashboard.value.today_revenue), icon: 'bi bi-cash-coin', color: 'var(--success)', group: 'Sales' },
+  { id: 'total-revenue', label: 'Total Revenue', value: formatCurrency(dashboard.value.total_revenue), icon: 'bi bi-graph-up-arrow', color: 'var(--warning)', group: 'Sales' },
+])
 
-const metricCards = computed(() => {
-  const totalSale = pharmacy.sales.reduce((s, x) => s + x.total, 0)
-  const totalPurchase = pharmacy.stock
-    .filter((e) => e.type === 'purchase')
-    .reduce((s, e) => {
-      const med = pharmacy.medicines.find((m) => m.name === e.medicine)
-      return s + e.qty * (med ? med.cost : 0)
-    }, 0)
+const lowStockList = computed(() => dashboard.value.low_stock_medicines || [])
+const recentSales = computed(() => dashboard.value.recent_sales || [])
+const weekSales = computed(() => dashboard.value.sales_last_7_days || [])
 
-  return [
-    { id: 'total-sale', label: 'Total Sale', value: currency(totalSale), icon: 'bi bi-cash-coin', color: 'var(--primary)', change: '12%', group: 'Financial Summary' },
-    { id: 'gross-profit', label: 'Gross Profit', value: currency(totalSale * 0.26), icon: 'bi bi-graph-up-arrow', color: 'var(--success)', change: '9%', group: 'Financial Summary' },
-    { id: 'total-purchase', label: 'Total Purchase', value: currency(totalPurchase), icon: 'bi bi-box-seam', color: 'var(--purple)', change: '5%', group: 'Purchase / Due' },
-    { id: 'purchase-due', label: 'Purchase due', value: currency(totalPurchase * 0.29), icon: 'bi bi-hourglass-split', color: 'var(--warning)', change: 'needs pay', trend: 'down', group: 'Purchase / Due' },
-  ]
-})
-
-const categoryValues = computed(() => {
-  const map = {}
-  pharmacy.medicines.forEach((m) => {
-    const c = catMeta(m.categoryId)
-    map[c.id] = map[c.id] || { id: c.id, name: c.name, color: c.color, value: 0 }
-    map[c.id].value += m.stock * m.cost
-  })
-  return Object.values(map).sort((a, b) => b.value - a.value)
-})
-
-const donutStyle = computed(() => {
-  const segs = categoryValues.value
-  const total = segs.reduce((s, c) => s + c.value, 0) || 1
-  let acc = 0
-  const stops = segs.map((c) => {
-    const start = (acc / total) * 100
-    acc += c.value
-    const end = (acc / total) * 100
-    return `${c.color} ${start}% ${end}%`
-  })
-  return { background: `conic-gradient(${stops.join(',')})` }
-})
+const weekMax = computed(() => Math.max(1, ...weekSales.value.map((d) => Number(d.total) || 0)))
+const dayHeight = (total) => Math.round((Number(total || 0) / weekMax.value) * 100)
 
 const methodBadge = (m) =>
-  ({ Cash: 'badge-success', Card: 'badge-info', Mobile: 'badge-purple' }[m] || 'badge-muted')
+  ({ cash: 'badge-success', card: 'badge-info', mobile: 'badge-purple', insurance: 'badge-warning' }[m] || 'badge-muted')
+
+onMounted(async () => {
+  try {
+    await store.fetchDashboard()
+  } catch (error) {
+    toast.error(error.message)
+  }
+})
 </script>
 
 <style scoped>
-.dash-donut {
-  display: flex;
-  align-items: center;
-  gap: 1.25rem;
+.week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.5rem;
   padding: 1.25rem;
-  flex-wrap: wrap;
+  align-items: end;
 }
-.donut {
-  width: 132px;
-  height: 132px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  position: relative;
-  box-shadow: var(--shadow-sm);
-}
-.donut::after {
-  content: '';
-  position: absolute;
-  inset: 26px;
-  background: var(--surface);
-  border-radius: 50%;
-}
-.donut-legend { flex: 1; min-width: 170px; }
-.legend-row {
+.week-col {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.35rem 0;
-  font-size: 13px;
+  gap: 0.3rem;
+  min-width: 0;
 }
-.legend-row .dot { width: 10px; height: 10px; border-radius: 3px; }
-.legend-name { flex: 1; }
-.legend-val { font-weight: 700; color: var(--text-strong); }
+.week-val {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+.week-bar {
+  width: 100%;
+  max-width: 42px;
+  height: 110px;
+  display: flex;
+  align-items: flex-end;
+  background: var(--gray-100);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.week-bar span {
+  display: block;
+  width: 100%;
+  min-height: 4px;
+  background: linear-gradient(180deg, var(--primary), var(--primary-dark));
+  border-radius: 8px;
+  transition: height var(--transition);
+}
+.week-date {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.week-count {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+@media (max-width: 700px) {
+  .week-chart { grid-template-columns: repeat(4, 1fr); }
+}
 </style>

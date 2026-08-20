@@ -25,7 +25,7 @@ class CheckRole
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        if (! $user->hasRole($roles)) {
+        if (! $user->hasRole(...$roles)) {
             return response()->json(['message' => 'Forbidden: you do not have the required role.'], 403);
         }
 

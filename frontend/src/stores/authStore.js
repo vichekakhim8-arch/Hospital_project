@@ -1,5 +1,10 @@
 import { defineStore } from 'pinia'
-import { login as loginRequest, getProfile, logout as logoutRequest } from '../services/authService'
+import {
+  login as loginRequest,
+  register as registerRequest,
+  getProfile,
+  logout as logoutRequest,
+} from '../services/authService'
 
 const ROLE_ALIASES = {
   'super admin': 'super-admin',
@@ -13,6 +18,10 @@ const ROLE_ALIASES = {
   pharmacist: 'pharmacy',
   receptionist: 'receptionist',
   reception: 'receptionist',
+  'lab-technician': 'laboratory',
+  laboratory: 'laboratory',
+  lab: 'laboratory',
+  billing: 'billing',
   patient: 'patient',
 }
 
@@ -29,26 +38,17 @@ export const getDashboardRouteForRole = (role = '') => {
     admin: '/admin/dashboard',
     doctor: '/doctor/dashboard',
     nurse: '/nurse/dashboard',
-    pharmacist: '/pharmacy/dashboard',
     pharmacy: '/pharmacy/dashboard',
+    laboratory: '/laboratory/dashboard',
+    billing: '/billing/dashboard',
     receptionist: '/receptionist/dashboard',
     patient: '/patient/dashboard',
   }
-
   return routes[normalized] || '/admin/dashboard'
 }
 
-export const createDemoUser = (payload = {}) => {
-  const email = String(payload.email || 'admin@smart-hospital.com').trim().toLowerCase()
-  const role = normalizeRole(payload.role)
-  const displayName = payload.name || email.split('@')[0].replace(/[._-]/g, ' ')
-
-  return {
-    id: payload.id || Date.now(),
-    name: displayName,
-    email,
-    role: role === 'super-admin' ? 'Super Admin' : role.charAt(0).toUpperCase() + role.slice(1),
-  }
+const persistUser = (user) => {
+  localStorage.setItem('smart_hospital_user', JSON.stringify(user))
 }
 
 export const useAuthStore = defineStore('auth', {
@@ -64,27 +64,24 @@ export const useAuthStore = defineStore('auth', {
     loading: false,
     error: null,
   }),
-
   getters: {
     isAuthenticated: (state) => Boolean(state.token && state.user),
+    userRole: (state) => normalizeRole(state.user?.role),
   },
-
   actions: {
+    _applySession(result) {
+      this.token = result.token
+      this.user = result.user
+      localStorage.setItem('smart_hospital_token', result.token)
+      persistUser(result.user)
+    },
     async login(credentials) {
       this.loading = true
       this.error = null
-
       try {
-        const user = createDemoUser(credentials)
-        const token = `demo-token-${Date.now()}`
-
-        this.token = token
-        this.user = user
-
-        localStorage.setItem('smart_hospital_token', token)
-        localStorage.setItem('smart_hospital_user', JSON.stringify(user))
-
-        return { user, token }
+        const result = await loginRequest(credentials)
+        this._applySession(result)
+        return result
       } catch (error) {
         this.error = error.message
         throw error
@@ -92,23 +89,41 @@ export const useAuthStore = defineStore('auth', {
         this.loading = false
       }
     },
-
+    async register(payload) {
+      this.loading = true
+      this.error = null
+      try {
+        const result = await registerRequest(payload)
+        this._applySession(result)
+        return result
+      } catch (error) {
+        this.error = error.message
+        throw error
+      } finally {
+        this.loading = false
+      }
+    },
     async fetchProfile() {
       if (!this.token) return null
-
       try {
-        const user = this.user || JSON.parse(localStorage.getItem('smart_hospital_user') || 'null')
+        const user = await getProfile()
         this.user = user
-        return this.user
+        persistUser(user)
+        return user
       } catch (error) {
         this.error = error.message
         throw error
       }
     },
-
+    setUser(user) {
+      this.user = user
+      persistUser(user)
+    },
     async logout() {
       try {
         await logoutRequest()
+      } catch {
+        // ignore network errors during logout
       } finally {
         this.user = null
         this.token = ''

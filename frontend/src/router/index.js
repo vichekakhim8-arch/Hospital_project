@@ -1,15 +1,42 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-import { useAuthStore, getDashboardRouteForRole, normalizeRole } from '../stores/authStore'
+import { createGuard } from './guards'
 
 import AuthLayout from '../layouts/AuthLayout.vue'
 import DashboardLayout from '../layouts/DashboardLayout.vue'
+import PublicLayout from '../layouts/PublicLayout.vue'
 
 // Auth
 const Login = () => import('../views/auth/Login.vue')
 const ForgotPassword = () => import('../views/auth/ForgotPassword.vue')
 const Register = () => import('../views/auth/Register.vue')
 const ResetPassword = () => import('../views/auth/ResetPassword.vue')
+
+// Public website
+const PublicHome = () => import('../views/public/Home.vue')
+const PublicAbout = () => import('../views/public/About.vue')
+const PublicDoctors = () => import('../views/public/Doctors.vue')
+const PublicDoctorDetails = () => import('../views/public/DoctorDetails.vue')
+const PublicDepartments = () => import('../views/public/Departments.vue')
+const PublicDepartmentDetails = () => import('../views/public/DepartmentDetails.vue')
+const PublicServices = () => import('../views/public/Services.vue')
+const PublicServiceDetails = () => import('../views/public/ServiceDetails.vue')
+const PublicHealthArticles = () => import('../views/public/HealthArticles.vue')
+const PublicHealthArticleDetails = () => import('../views/public/HealthArticleDetails.vue')
+const PublicContact = () => import('../views/public/Contact.vue')
+const PublicBookAppointment = () => import('../views/public/BookAppointment.vue')
+const PublicAppointmentSuccess = () => import('../views/public/AppointmentSuccess.vue')
+const PublicDoctorSchedule = () => import('../views/public/DoctorSchedule.vue')
+const PublicEmergency = () => import('../views/public/Emergency.vue')
+const PublicFAQs = () => import('../views/public/FAQs.vue')
+const PublicHealthTips = () => import('../views/public/HealthTips.vue')
+const PublicInsurance = () => import('../views/public/Insurance.vue')
+const PublicLaboratory = () => import('../views/public/Laboratory.vue')
+const PublicLocation = () => import('../views/public/Location.vue')
+const PublicPharmacy = () => import('../views/public/Pharmacy.vue')
+const PublicPrivacyPolicy = () => import('../views/public/PrivacyPolicy.vue')
+const PublicTermsOfService = () => import('../views/public/TermsOfService.vue')
+const PublicNotFound = () => import('../views/public/NotFound.vue')
 
 // Admin
 const AdminDashboard = () => import('../views/admin/Dashboard.vue')
@@ -88,26 +115,62 @@ const ReceptionAppointments = () => import('../views/receptionist/Appointments.v
 const ReceptionPatientRegistration = () => import('../views/receptionist/PatientRegistration.vue')
 const ReceptionQueue = () => import('../views/receptionist/Queue.vue')
 
-const publicPages = ['/login', '/forgot-password', '/register', '/reset-password']
+// Laboratory module
+const LaboratoryDashboard = () => import('../views/laboratory/Dashboard.vue')
+const LaboratoryTests = () => import('../views/laboratory/Tests.vue')
+const LaboratoryRequests = () => import('../views/laboratory/Requests.vue')
+const LaboratoryResults = () => import('../views/laboratory/Results.vue')
 
-const allowedRouteForRole = (role, path) => {
-  const normalized = normalizeRole(role)
-  if (path.startsWith('/admin')) return ['admin', 'super-admin'].includes(normalized)
-  if (path.startsWith('/super-admin')) return normalized === 'super-admin'
-  if (path.startsWith('/doctor')) return normalized === 'doctor'
-  if (path.startsWith('/nurse')) return normalized === 'nurse'
-  if (path.startsWith('/pharmacy')) return ['pharmacy', 'admin', 'super-admin'].includes(normalized)
-  if (path.startsWith('/receptionist')) return ['receptionist', 'admin', 'super-admin'].includes(normalized)
-  if (path.startsWith('/patient')) return normalized === 'patient'
-  return true
-}
+// Billing module
+const BillingModuleDashboard = () => import('../views/billing/Dashboard.vue')
+const BillingModuleInvoices = () => import('../views/billing/Invoices.vue')
+const BillingModulePayments = () => import('../views/billing/Payments.vue')
+const BillingModuleReports = () => import('../views/billing/Reports.vue')
+
+// Reports module
+const ReportsDashboard = () => import('../views/reports/Dashboard.vue')
+const ReportsPatients = () => import('../views/reports/PatientReports.vue')
+const ReportsPharmacy = () => import('../views/reports/PharmacyReports.vue')
+const ReportsMedical = () => import('../views/reports/MedicalReports.vue')
+
+const publicPages = ['/login', '/forgot-password', '/register', '/reset-password']
 
 const routes = [
   {
     path: '/',
+    component: PublicLayout,
+    children: [
+      { path: '', redirect: '/home' },
+      { path: 'home', name: 'public-home', component: PublicHome },
+      { path: 'about', name: 'public-about', component: PublicAbout },
+      { path: 'doctors', name: 'public-doctors', component: PublicDoctors },
+      { path: 'doctors/:id', name: 'public-doctor-details', component: PublicDoctorDetails },
+      { path: 'departments', name: 'public-departments', component: PublicDepartments },
+      { path: 'departments/:id', name: 'public-department-details', component: PublicDepartmentDetails },
+      { path: 'services', name: 'public-services', component: PublicServices },
+      { path: 'services/:id', name: 'public-service-details', component: PublicServiceDetails },
+      { path: 'health-articles', name: 'public-health-articles', component: PublicHealthArticles },
+      { path: 'health-articles/:id', name: 'public-health-article-details', component: PublicHealthArticleDetails },
+      { path: 'contact', name: 'public-contact', component: PublicContact },
+      { path: 'book-appointment', name: 'public-book-appointment', component: PublicBookAppointment },
+      { path: 'appointment-success', name: 'public-appointment-success', component: PublicAppointmentSuccess },
+      { path: 'doctor-schedule', name: 'public-doctor-schedule', component: PublicDoctorSchedule },
+      { path: 'emergency', name: 'public-emergency', component: PublicEmergency },
+      { path: 'faqs', name: 'public-faqs', component: PublicFAQs },
+      { path: 'health-tips', name: 'public-health-tips', component: PublicHealthTips },
+      { path: 'insurance', name: 'public-insurance', component: PublicInsurance },
+      { path: 'laboratory', name: 'public-laboratory', component: PublicLaboratory },
+      { path: 'location', name: 'public-location', component: PublicLocation },
+      { path: 'pharmacy', name: 'public-pharmacy', component: PublicPharmacy },
+      { path: 'privacy-policy', name: 'public-privacy-policy', component: PublicPrivacyPolicy },
+      { path: 'terms-of-service', name: 'public-terms-of-service', component: PublicTermsOfService },
+      { path: 'not-found', name: 'public-not-found', component: PublicNotFound },
+    ],
+  },
+  {
+    path: '/',
     component: AuthLayout,
     children: [
-      { path: '', redirect: '/login' },
       { path: 'login', name: 'login', component: Login },
       { path: 'forgot-password', name: 'forgot-password', component: ForgotPassword },
       { path: 'register', name: 'register', component: Register },
@@ -140,6 +203,39 @@ const routes = [
       { path: 'permissions', name: 'admin-permissions', component: AdminPermissions },
       { path: 'settings', name: 'admin-settings', component: AdminSettings },
       { path: 'profile', name: 'admin-profile', component: AdminProfile },
+    ],
+  },
+  {
+    path: '/laboratory',
+    component: DashboardLayout,
+    children: [
+      { path: '', redirect: '/laboratory/dashboard' },
+      { path: 'dashboard', name: 'laboratory-dashboard', component: LaboratoryDashboard },
+      { path: 'tests', name: 'laboratory-tests', component: LaboratoryTests },
+      { path: 'requests', name: 'laboratory-requests', component: LaboratoryRequests },
+      { path: 'results', name: 'laboratory-results', component: LaboratoryResults },
+    ],
+  },
+  {
+    path: '/billing',
+    component: DashboardLayout,
+    children: [
+      { path: '', redirect: '/billing/dashboard' },
+      { path: 'dashboard', name: 'billing-module-dashboard', component: BillingModuleDashboard },
+      { path: 'invoices', name: 'billing-module-invoices', component: BillingModuleInvoices },
+      { path: 'payments', name: 'billing-module-payments', component: BillingModulePayments },
+      { path: 'reports', name: 'billing-module-reports', component: BillingModuleReports },
+    ],
+  },
+  {
+    path: '/reports',
+    component: DashboardLayout,
+    children: [
+      { path: '', redirect: '/reports/dashboard' },
+      { path: 'dashboard', name: 'reports-dashboard', component: ReportsDashboard },
+      { path: 'patients', name: 'reports-patients', component: ReportsPatients },
+      { path: 'pharmacy', name: 'reports-pharmacy', component: ReportsPharmacy },
+      { path: 'medical', name: 'reports-medical', component: ReportsMedical },
     ],
   },
   {
@@ -225,7 +321,7 @@ const routes = [
       { path: 'queue', name: 'receptionist-queue', component: ReceptionQueue },
     ],
   },
-  { path: '/:pathMatch(.*)*', redirect: '/admin/dashboard' },
+  { path: '/:pathMatch(.*)*', redirect: '/not-found' },
 ]
 
 const router = createRouter({
@@ -236,23 +332,6 @@ const router = createRouter({
   },
 })
 
-router.beforeEach((to, _from, next) => {
-  const auth = useAuthStore()
-  const isPublicPage = publicPages.includes(to.path)
-
-  if (!auth.isAuthenticated && !isPublicPage) {
-    return next('/login')
-  }
-
-  if (auth.isAuthenticated && isPublicPage) {
-    return next(getDashboardRouteForRole(auth.user?.role || 'admin'))
-  }
-
-  if (auth.isAuthenticated && !allowedRouteForRole(auth.user?.role, to.path)) {
-    return next(getDashboardRouteForRole(auth.user?.role || 'admin'))
-  }
-
-  next()
-})
+createGuard(router)
 
 export default router

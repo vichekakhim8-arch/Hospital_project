@@ -18,11 +18,7 @@
 
     <!-- Toolbar -->
     <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search by name or head…" label="Search departments" />
-      <select class="form-select" v-model="filterHead" aria-label="Filter by department head" @change="currentPage = 1">
-        <option value="">All Heads</option>
-        <option v-for="h in headOptions" :key="h" :value="h">{{ h }}</option>
-      </select>
+      <SearchInput v-model="search" placeholder="Search by name or code…" label="Search departments" />
       <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
         <i class="bi bi-x-circle" aria-hidden="true"></i>
         Clear Filters
@@ -32,38 +28,32 @@
 
     <div class="card view-fade">
       <template v-if="view === 'table'">
-        <div class="table-wrap">
+        <LoadingState v-if="loading" text="Loading departments…" :rows="4" />
+        <div v-else class="table-wrap">
           <table class="data-table responsive">
             <thead>
               <tr>
                 <th>Department</th>
+                <th>Code</th>
                 <th class="text-right">Doctors</th>
-                <th class="text-right">Nurses</th>
-                <th class="text-right">Beds</th>
-                <th>Occupancy</th>
+                <th>Status</th>
                 <th class="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="d in pagedDepartments" :key="d.name">
+              <tr v-for="d in departments" :key="d.id">
                 <td data-label="Department">
                   <div class="cell-user">
-                    <div class="avatar sm" :style="{ background: d.color }"><i :class="d.icon" aria-hidden="true"></i></div>
+                    <div class="avatar sm" :style="{ background: d.color || 'var(--primary)' }"><i :class="d.icon || 'bi bi-building'" aria-hidden="true"></i></div>
                     <div>
                       <div class="name">{{ d.name }}</div>
-                      <div class="meta">{{ d.head }}</div>
+                      <div class="meta">{{ d.description }}</div>
                     </div>
                   </div>
                 </td>
-                <td data-label="Doctors" class="text-right">{{ d.doctors }}</td>
-                <td data-label="Nurses" class="text-right">{{ d.nurses }}</td>
-                <td data-label="Beds" class="text-right">{{ d.beds }}</td>
-                <td data-label="Occupancy">
-                  <div class="occ-cell">
-                    <div class="dept-bar-track"><div class="dept-bar" :style="{ width: d.occupancy + '%', background: d.color }"></div></div>
-                    <span class="muted">{{ d.occupancy }}%</span>
-                  </div>
-                </td>
+                <td data-label="Code"><span class="muted">{{ d.code || '—' }}</span></td>
+                <td data-label="Doctors" class="text-right">{{ d.doctors_count }}</td>
+                <td data-label="Status"><StatusBadge :status="statusLabel(d.status)" /></td>
                 <td data-label="Actions">
                   <div class="row-actions justify-end">
                     <IconButton icon="bi bi-eye" label="View department" @click="openView(d)" />
@@ -72,8 +62,8 @@
                   </div>
                 </td>
               </tr>
-              <tr v-if="pagedDepartments.length === 0">
-                <td colspan="6">
+              <tr v-if="departments.length === 0">
+                <td colspan="5">
                   <EmptyState icon="bi bi-building" title="No departments found" message="Add a department to get started.">
                     <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Department</button>
                   </EmptyState>
@@ -86,36 +76,23 @@
 
       <div v-else class="card-pad">
         <div class="list-grid">
-          <div class="card card-hover card-pad" v-for="d in pagedDepartments" :key="d.name">
+          <div class="card card-hover card-pad" v-for="d in departments" :key="d.id">
             <div class="flex items-center gap-3 dept-head">
-              <div class="dept-icon" :style="{ background: d.color }"><i :class="d.icon" aria-hidden="true"></i></div>
+              <div class="dept-icon" :style="{ background: d.color || 'var(--primary)' }"><i :class="d.icon || 'bi bi-building'" aria-hidden="true"></i></div>
               <div class="dept-id">
                 <div class="dept-name">{{ d.name }}</div>
-                <div class="muted dept-meta">{{ d.head }}</div>
+                <div class="muted dept-meta">{{ d.code || '—' }}</div>
               </div>
+              <StatusBadge :status="statusLabel(d.status)" style="margin-left: auto" />
             </div>
+
+            <p class="muted" style="font-size: 13px; margin: 0 0 0.85rem">{{ d.description || 'No description.' }}</p>
 
             <div class="dept-stats">
               <div class="dept-stat">
                 <span class="muted">Doctors</span>
-                <strong>{{ d.doctors }}</strong>
+                <strong>{{ d.doctors_count }}</strong>
               </div>
-              <div class="dept-stat">
-                <span class="muted">Nurses</span>
-                <strong>{{ d.nurses }}</strong>
-              </div>
-              <div class="dept-stat">
-                <span class="muted">Beds</span>
-                <strong>{{ d.beds }}</strong>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between dept-occ">
-              <span class="muted">Occupancy</span>
-              <span class="strong">{{ d.occupancy }}%</span>
-            </div>
-            <div class="dept-bar-track">
-              <div class="dept-bar" :style="{ width: d.occupancy + '%', background: d.color }"></div>
             </div>
 
             <div class="row-actions mt-3">
@@ -125,11 +102,14 @@
             </div>
           </div>
         </div>
+        <EmptyState v-if="departments.length === 0" icon="bi bi-building" title="No departments found" message="Add a department to get started.">
+          <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Department</button>
+        </EmptyState>
       </div>
 
-      <div class="card-pad flex items-center table-footer">
-        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} departments</span>
-        <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
+      <div v-if="pagination.last_page > 1" class="card-pad flex items-center table-footer">
+        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ pagination.total }} departments</span>
+        <AppPagination :current-page="pagination.current_page" :total-pages="pagination.last_page" @change="goPage" />
       </div>
     </div>
 
@@ -141,27 +121,34 @@
           <input id="d-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" placeholder="e.g. Cardiology" />
           <div v-if="errors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.name }}</div>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="d-head">Department head</label>
-          <input id="d-head" class="form-control" v-model="form.head" placeholder="e.g. Dr. John Doe" />
-        </div>
-        <div class="grid grid-3">
+        <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="d-doctors">Doctors</label>
-            <input id="d-doctors" class="form-control" type="number" min="0" v-model.number="form.doctors" />
+            <label class="form-label" for="d-code">Code</label>
+            <input id="d-code" class="form-control" v-model="form.code" placeholder="e.g. CARD" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="d-nurses">Nurses</label>
-            <input id="d-nurses" class="form-control" type="number" min="0" v-model.number="form.nurses" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="d-beds">Beds</label>
-            <input id="d-beds" class="form-control" type="number" min="0" v-model.number="form.beds" />
+            <label class="form-label" for="d-status">Status</label>
+            <select id="d-status" class="form-control form-select" v-model="form.status">
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="d-occupancy">Occupancy (%)</label>
-          <input id="d-occupancy" class="form-control" type="number" min="0" max="100" v-model.number="form.occupancy" />
+          <label class="form-label" for="d-desc">Description</label>
+          <textarea id="d-desc" class="form-control" rows="2" v-model="form.description" placeholder="What this department does…"></textarea>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="d-icon">Icon</label>
+            <select id="d-icon" class="form-control form-select" v-model="form.icon">
+              <option v-for="i in iconPalette" :key="i" :value="i">{{ i }}</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="d-color">Color</label>
+            <input id="d-color" class="form-control" type="color" v-model="form.color" style="padding: 2px; height: 42px" />
+          </div>
         </div>
       </form>
 
@@ -179,38 +166,23 @@
     <AppModal v-model="showView" :title="viewing ? viewing.name : 'Department'">
       <div v-if="viewing" class="dept-view">
         <div class="flex items-center gap-3" style="margin-bottom: 1rem">
-          <div class="dept-icon" :style="{ background: viewing.color }"><i :class="viewing.icon" aria-hidden="true"></i></div>
+          <div class="dept-icon" :style="{ background: viewing.color || 'var(--primary)' }"><i :class="viewing.icon || 'bi bi-building'" aria-hidden="true"></i></div>
           <div>
             <div class="strong" style="font-size: 16px">{{ viewing.name }}</div>
-            <div class="muted" style="font-size: 13px">{{ viewing.head }}</div>
+            <div class="muted" style="font-size: 13px">{{ viewing.code || '—' }}</div>
           </div>
+          <StatusBadge :status="statusLabel(viewing.status)" style="margin-left: auto" />
         </div>
         <div class="divider"></div>
         <div class="dept-view-grid">
           <div class="dept-view-field">
             <span class="dept-view-label">Doctors</span>
-            <span class="dept-view-value">{{ viewing.doctors }}</span>
+            <span class="dept-view-value">{{ viewing.doctors_count }}</span>
           </div>
           <div class="dept-view-field">
-            <span class="dept-view-label">Nurses</span>
-            <span class="dept-view-value">{{ viewing.nurses }}</span>
+            <span class="dept-view-label">Description</span>
+            <span class="dept-view-value">{{ viewing.description || '—' }}</span>
           </div>
-          <div class="dept-view-field">
-            <span class="dept-view-label">Beds</span>
-            <span class="dept-view-value">{{ viewing.beds }}</span>
-          </div>
-          <div class="dept-view-field">
-            <span class="dept-view-label">Occupancy</span>
-            <span class="dept-view-value">{{ viewing.occupancy }}%</span>
-          </div>
-        </div>
-        <div class="divider"></div>
-        <div class="flex items-center justify-between">
-          <span class="muted" style="font-size: 13px">Capacity usage</span>
-          <span class="strong" style="font-size: 13px">{{ viewing.occupancy }}%</span>
-        </div>
-        <div class="dept-bar-track" style="margin-top: 0.4rem">
-          <div class="dept-bar" :style="{ width: viewing.occupancy + '%', background: viewing.color }"></div>
         </div>
       </div>
     </AppModal>
@@ -227,8 +199,9 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
+import { departmentService } from '../../services/departmentService'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import IconButton from '../../components/common/IconButton.vue'
@@ -237,30 +210,30 @@ import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import ViewToggle from '../../components/common/ViewToggle.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
 import AppPagination from '../../components/common/AppPagination.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
 
 const toast = useToast()
 
+const statusLabel = (s) => {
+  const str = String(s || '').trim()
+  if (!str) return str
+  return str
+    .split(/[\s_-]+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ')
+}
+
 const iconPalette = ['bi bi-heart-pulse', 'bi bi-brain', 'bi bi-bandaid', 'bi bi-emoji-smile', 'bi bi-image', 'bi bi-capsule-pill', 'bi bi-droplet-half', 'bi bi-brightness-high', 'bi bi-eye']
-const colorPalette = ['#2a7de1', '#8b5cf6', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#ec4899', '#14b8a6', '#f97316']
 
 const view = ref('table')
 const search = ref('')
-const filterHead = ref('')
-
 const currentPage = ref(1)
-const perPage = 8
 
-const departments = ref([
-  { name: 'Cardiology', head: 'Dr. John Doe', icon: 'bi bi-heart-pulse', color: '#2a7de1', doctors: 8, nurses: 22, beds: 40, occupancy: 85 },
-  { name: 'Neurology', head: 'Dr. Maria Garcia', icon: 'bi bi-brain', color: '#8b5cf6', doctors: 6, nurses: 18, beds: 32, occupancy: 70 },
-  { name: 'Orthopedics', head: 'Dr. Ahmed Khan', icon: 'bi bi-bandaid', color: '#10b981', doctors: 7, nurses: 15, beds: 28, occupancy: 60 },
-  { name: 'Pediatrics', head: 'Dr. Lucy Smith', icon: 'bi bi-emoji-smile', color: '#f59e0b', doctors: 9, nurses: 25, beds: 36, occupancy: 92 },
-  { name: 'Radiology', head: 'Dr. Robert Lee', icon: 'bi bi-image', color: '#ef4444', doctors: 5, nurses: 12, beds: 10, occupancy: 55 },
-  { name: 'Oncology', head: 'Dr. Nina Patel', icon: 'bi bi-capsule-pill', color: '#0ea5e9', doctors: 6, nurses: 20, beds: 30, occupancy: 88 },
-  { name: 'Emergency', head: 'Dr. Paul Adams', icon: 'bi bi-droplet-half', color: '#ec4899', doctors: 10, nurses: 30, beds: 24, occupancy: 95 },
-  { name: 'Dermatology', head: 'Dr. Sara Wong', icon: 'bi bi-brightness-high', color: '#14b8a6', doctors: 4, nurses: 9, beds: 14, occupancy: 48 },
-  { name: 'Ophthalmology', head: 'Dr. Tom Becker', icon: 'bi bi-eye', color: '#f97316', doctors: 5, nurses: 10, beds: 12, occupancy: 65 },
-])
+const departments = ref([])
+const pagination = ref({ current_page: 1, last_page: 1, per_page: 20, total: 0 })
+const loading = ref(false)
 
 const saving = ref(false)
 const showForm = ref(false)
@@ -271,16 +244,18 @@ const viewing = ref(null)
 const deleteTarget = ref(null)
 const errors = ref({})
 
+const PER_PAGE = 20
+
 const form = ref(blankForm())
 
 function blankForm() {
-  return { name: '', head: '', doctors: 0, nurses: 0, beds: 0, occupancy: 0 }
+  return { name: '', code: '', description: '', icon: iconPalette[0], color: '#2a7de1', status: 'active' }
 }
 
 function openForm(d) {
-  editing.value = d ? d.name : null
+  editing.value = d ? d.id : null
   form.value = d
-    ? { name: d.name, head: d.head, doctors: d.doctors, nurses: d.nurses, beds: d.beds, occupancy: d.occupancy }
+    ? { name: d.name, code: d.code || '', description: d.description || '', icon: d.icon || iconPalette[0], color: d.color || '#2a7de1', status: d.status || 'active' }
     : blankForm()
   errors.value = {}
   showForm.value = true
@@ -293,24 +268,34 @@ function validate() {
   return Object.keys(errs).length === 0
 }
 
-function saveDepartment() {
+async function saveDepartment() {
   if (saving.value) return
   if (!validate()) return
   saving.value = true
-  setTimeout(() => {
+  try {
+    const payload = {
+      name: form.value.name,
+      code: form.value.code,
+      description: form.value.description,
+      icon: form.value.icon,
+      color: form.value.color,
+      status: form.value.status,
+    }
     if (editing.value) {
-      const d = departments.value.find((x) => x.name === editing.value)
-      if (d) Object.assign(d, form.value)
+      await departmentService.updateDepartment(editing.value, payload)
       toast.success('Department updated successfully')
     } else {
-      const slot = departments.value.length % iconPalette.length
-      departments.value.push({ ...form.value, icon: iconPalette[slot], color: colorPalette[slot] })
+      await departmentService.createDepartment(payload)
       toast.success('Department added successfully')
     }
-    saving.value = false
     showForm.value = false
     currentPage.value = 1
-  }, 400)
+    load()
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    saving.value = false
+  }
 }
 
 function openView(d) {
@@ -323,73 +308,85 @@ function openDelete(d) {
   showDelete.value = true
 }
 
-function confirmDelete() {
-  departments.value = departments.value.filter((x) => x.name !== deleteTarget.value.name)
-  toast.success(`Department ${deleteTarget.value.name} deleted`)
-  showDelete.value = false
-  deleteTarget.value = null
+async function confirmDelete() {
+  try {
+    await departmentService.deleteDepartment(deleteTarget.value.id)
+    toast.success(`Department ${deleteTarget.value.name} deleted`)
+    showDelete.value = false
+    deleteTarget.value = null
+    load()
+  } catch (error) {
+    toast.error(error.message)
+  }
 }
 
 const handleExport = () => {
   toast.info('Department export is being prepared…')
 }
 
-const headOptions = computed(() => [...new Set(departments.value.map((d) => d.head))])
-
 const resetFilters = () => {
   search.value = ''
-  filterHead.value = ''
   currentPage.value = 1
 }
 
-const hasActiveFilters = computed(() => Boolean(search.value || filterHead.value))
+const hasActiveFilters = computed(() => Boolean(search.value))
 
-const filtered = computed(() =>
-  departments.value.filter((d) => {
-    const q = search.value.toLowerCase()
-    const matchSearch = !q || d.name.toLowerCase().includes(q) || d.head.toLowerCase().includes(q)
-    const matchHead = !filterHead.value || d.head === filterHead.value
-    return matchSearch && matchHead
-  })
-)
+const load = async () => {
+  loading.value = true
+  try {
+    const res = await departmentService.getDepartments({ search: search.value, page: currentPage.value, per_page: PER_PAGE })
+    const data = res?.data ?? res ?? {}
+    departments.value = data.data || []
+    pagination.value = {
+      current_page: data.current_page || 1,
+      last_page: data.last_page || 1,
+      per_page: data.per_page || PER_PAGE,
+      total: data.total || 0,
+    }
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    loading.value = false
+  }
+}
 
-const totalStaff = computed(() => departments.value.reduce((sum, d) => sum + d.doctors + d.nurses, 0))
-const totalBeds = computed(() => departments.value.reduce((sum, d) => sum + d.beds, 0))
-const avgOccupancy = computed(() =>
-  departments.value.length ? Math.round(departments.value.reduce((sum, d) => sum + d.occupancy, 0) / departments.value.length) : 0
-)
+function goPage(page) {
+  currentPage.value = page
+  load()
+}
+
+let searchTimer = null
+watch(search, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    currentPage.value = 1
+    load()
+  }, 300)
+})
+
+onMounted(load)
+
+const start = computed(() => (pagination.value.total === 0 ? 0 : (pagination.value.current_page - 1) * pagination.value.per_page + 1))
+const end = computed(() => Math.min(pagination.value.current_page * pagination.value.per_page, pagination.value.total))
+
+const totalDoctors = computed(() => departments.value.reduce((sum, d) => sum + (d.doctors_count || 0), 0))
+const activeCount = computed(() => departments.value.filter((d) => String(d.status || '').toLowerCase() === 'active').length)
 
 const metricCards = computed(() => [
-  { id: 'departments', label: 'Departments', value: departments.value.length, icon: 'bi bi-building', color: 'var(--primary)' },
-  { id: 'staff-members', label: 'Staff Members', value: totalStaff.value, icon: 'bi bi-people', color: 'var(--success)' },
-  { id: 'total-beds', label: 'Total Beds', value: totalBeds.value, icon: 'bi bi-door-closed', color: 'var(--warning)' },
-  { id: 'avg-occupancy', label: 'Avg. Occupancy', value: `${avgOccupancy.value}%`, icon: 'bi bi-activity', color: 'var(--purple)' },
+  { id: 'departments', label: 'Departments', value: pagination.value.total, icon: 'bi bi-building', color: 'var(--primary)' },
+  { id: 'doctors', label: 'Doctors', value: totalDoctors.value, icon: 'bi bi-person-badge', color: 'var(--success)' },
+  { id: 'active', label: 'Active', value: activeCount.value, icon: 'bi bi-check2-circle', color: 'var(--warning)' },
 ])
-
-const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
-const start = computed(() => (currentPage.value - 1) * perPage + 1)
-const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
-const pagedDepartments = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
 </script>
 
 <style scoped>
-.occ-cell {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-width: 150px;
-}
-
-.occ-cell .dept-bar-track {
-  flex: 1;
-}
-
 .dept-head {
   margin-bottom: 1rem;
 }
 
 .dept-id {
   min-width: 0;
+  flex: 1;
 }
 
 .dept-name {
@@ -444,24 +441,6 @@ const pagedDepartments = computed(() => filtered.value.slice((currentPage.value 
 .dept-stat strong {
   font-size: 15px;
   color: var(--text-strong);
-}
-
-.dept-occ {
-  margin: 0.9rem 0 0.4rem;
-  font-size: 12.5px;
-}
-
-.dept-bar-track {
-  height: 7px;
-  background: var(--gray-200);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.dept-bar {
-  height: 100%;
-  border-radius: 10px;
-  transition: width 0.6s ease;
 }
 
 /* View modal */

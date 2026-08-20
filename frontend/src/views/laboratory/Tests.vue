@@ -2,10 +2,6 @@
   <div class="page">
     <PageHeader title="Available Diagnostics" subtitle="Test catalog and pricing for the laboratory.">
       <template #actions>
-        <button class="btn btn-outline" type="button" @click="handleManage">
-          <i class="bi bi-sliders" aria-hidden="true"></i>
-          Manage Tests
-        </button>
         <button class="btn btn-primary" type="button" @click="openForm()">
           <i class="bi bi-plus-lg" aria-hidden="true"></i>
           Add Test
@@ -13,11 +9,18 @@
       </template>
     </PageHeader>
 
+    <DraggableStatGrid :cards="metricCards" storage-key="laboratory-tests-card-order" />
+
     <div class="toolbar">
       <SearchInput v-model="search" placeholder="Search tests…" label="Search tests" />
-      <select class="form-select" v-model="filterCategory" aria-label="Filter by category">
+      <select class="form-select" v-model="filterCategory" aria-label="Filter by category" @change="currentPage = 1">
         <option value="">All Categories</option>
-        <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
+        <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
+      </select>
+      <select class="form-select" v-model="filterStatus" aria-label="Filter by status" @change="currentPage = 1">
+        <option value="">All Status</option>
+        <option value="active">Active</option>
+        <option value="inactive">Inactive</option>
       </select>
       <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
         <i class="bi bi-x-circle" aria-hidden="true"></i>
@@ -25,36 +28,65 @@
       </button>
     </div>
 
-    <div class="test-grid">
-      <div v-for="test in filteredTests" :key="test.id" class="test-card card card-hover">
-        <div class="test-top">
-          <div class="icon-box" :style="{ background: test.color }">
-            <i :class="test.icon" aria-hidden="true"></i>
-          </div>
-          <span class="badge badge-primary">{{ test.category }}</span>
-        </div>
-        <div class="test-body">
-          <h3>{{ test.name }}</h3>
-          <p>{{ test.description }}</p>
-        </div>
-        <div class="meta-row">
-          <span><i class="bi bi-clock-history" aria-hidden="true"></i> {{ test.turnaround }}</span>
-          <span><i class="bi bi-currency-dollar" aria-hidden="true"></i> {{ test.price }}</span>
-        </div>
-        <div class="row-actions test-actions">
-          <IconButton icon="bi bi-pencil" label="Edit test" @click="openForm(test)" />
-          <IconButton icon="bi bi-trash" label="Delete test" tone="danger" @click="openDelete(test)" />
-        </div>
+    <div class="card view-fade">
+      <LoadingState v-if="loading" text="Loading tests…" />
+      <div v-else class="table-wrap">
+        <table class="data-table responsive">
+          <thead>
+            <tr>
+              <th>Test</th>
+              <th>Code</th>
+              <th>Category</th>
+              <th>Turnaround</th>
+              <th>Price</th>
+              <th>Status</th>
+              <th class="text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="t in tests" :key="t.id">
+              <td data-label="Test">
+                <div class="cell-user">
+                  <div class="avatar sm" style="background: var(--primary-soft); color: var(--primary)">
+                    <i class="bi bi-eyedropper" aria-hidden="true"></i>
+                  </div>
+                  <div>
+                    <div class="name">{{ t.name }}</div>
+                    <div class="meta">#{{ t.id }}</div>
+                  </div>
+                </div>
+              </td>
+              <td data-label="Code"><span class="muted">{{ t.code || '—' }}</span></td>
+              <td data-label="Category"><span class="badge badge-primary">{{ t.category || '—' }}</span></td>
+              <td data-label="Turnaround"><span class="muted">{{ t.turnaround_time ? `${t.turnaround_time}h` : '—' }}</span></td>
+              <td data-label="Price"><span class="strong">{{ formatCurrency(t.price) }}</span></td>
+              <td data-label="Status">
+                <span class="badge" :class="t.status === 'active' ? 'badge-success' : 'badge-muted'">{{ t.status === 'active' ? 'Active' : 'Inactive' }}</span>
+              </td>
+              <td data-label="Actions">
+                <div class="row-actions justify-end">
+                  <IconButton icon="bi bi-pencil" label="Edit test" @click="openForm(t)" />
+                  <IconButton icon="bi bi-trash" label="Delete test" tone="danger" @click="openDelete(t)" />
+                </div>
+              </td>
+            </tr>
+            <tr v-if="tests.length === 0">
+              <td colspan="7">
+                <EmptyState icon="bi bi-flask" title="No tests found" message="Try adjusting your search or filters.">
+                  <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
+                </EmptyState>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
-      <div v-if="filteredTests.length === 0" class="empty-wrap">
-        <EmptyState icon="bi bi-flask" title="No tests found" message="Try adjusting your search or filters.">
-          <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
-        </EmptyState>
+      <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
+        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ total }} tests</span>
+        <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
       </div>
     </div>
 
-    <!-- Add / Edit test modal -->
     <AppModal v-model="showForm" :title="editing ? 'Edit Test' : 'Add Test'">
       <form @submit.prevent="saveTest" novalidate>
         <div class="grid grid-2">
@@ -64,9 +96,23 @@
             <div v-if="errors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.name }}</div>
           </div>
           <div class="form-group">
+            <label class="form-label" for="t-code">Code</label>
+            <input id="t-code" class="form-control" v-model="form.code" placeholder="e.g. CBC" />
+          </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
             <label class="form-label" for="t-category">Category</label>
-            <select id="t-category" class="form-control form-select" v-model="form.category">
-              <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
+            <input id="t-category" class="form-control" v-model="form.category" list="category-list" placeholder="e.g. Hematology" />
+            <datalist id="category-list">
+              <option v-for="c in categoryOptions" :key="c" :value="c"></option>
+            </datalist>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="t-status">Status</label>
+            <select id="t-status" class="form-control form-select" v-model="form.status">
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
             </select>
           </div>
         </div>
@@ -76,12 +122,13 @@
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="t-turnaround">Turnaround</label>
-            <input id="t-turnaround" class="form-control" v-model="form.turnaround" placeholder="e.g. 2 hours" />
+            <label class="form-label" for="t-turnaround">Turnaround (hours)</label>
+            <input id="t-turnaround" class="form-control" type="number" min="0" step="0.5" v-model.number="form.turnaround_time" placeholder="e.g. 2" />
           </div>
           <div class="form-group">
             <label class="form-label" for="t-price">Price</label>
-            <input id="t-price" class="form-control" v-model="form.price" placeholder="e.g. $35" />
+            <input id="t-price" class="form-control" type="number" min="0" step="0.01" :class="{ 'is-invalid': errors.price }" v-model.number="form.price" placeholder="e.g. 35" />
+            <div v-if="errors.price" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.price }}</div>
           </div>
         </div>
       </form>
@@ -95,7 +142,6 @@
       </template>
     </AppModal>
 
-    <!-- Delete confirmation -->
     <ConfirmDialog
       v-model="showDelete"
       title="Delete test?"
@@ -107,42 +153,80 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
+import { useLaboratoryStore } from '../../stores/laboratoryStore'
+import { formatCurrency } from '../../utils/formatters'
 import PageHeader from '../../components/common/PageHeader.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
 import IconButton from '../../components/common/IconButton.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
+import AppPagination from '../../components/common/AppPagination.vue'
 import AppModal from '../../components/common/AppModal.vue'
 import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 
 const toast = useToast()
-
-const categories = ['Hematology', 'Biochemistry', 'Microbiology', 'General', 'Endocrine', 'Nutritional']
+const labStore = useLaboratoryStore()
 
 const search = ref('')
 const filterCategory = ref('')
+const filterStatus = ref('')
+const currentPage = ref(1)
 
 const saving = ref(false)
+const loading = ref(false)
 const showForm = ref(false)
 const showDelete = ref(false)
 const editing = ref(null)
 const deleteTarget = ref(null)
 const errors = ref({})
 
-const tests = ref([
-  { id: 1, name: 'Complete Blood Count', category: 'Hematology', description: 'Evaluates red blood cells, white cells, and platelet count.', turnaround: '2 hours', price: '$35', icon: 'bi bi-droplet-half', color: 'linear-gradient(135deg, #2a7de1, #60a5fa)' },
-  { id: 2, name: 'Liver Function Test', category: 'Biochemistry', description: 'Measures liver enzymes and metabolic function.', turnaround: '3 hours', price: '$42', icon: 'bi bi-flask', color: 'linear-gradient(135deg, #10b981, #34d399)' },
-  { id: 3, name: 'Blood Culture', category: 'Microbiology', description: 'Detects bloodstream infections and bacteria growth.', turnaround: '24 hours', price: '$68', icon: 'bi bi-bug', color: 'linear-gradient(135deg, #8b5cf6, #c084fc)' },
-  { id: 4, name: 'Urinalysis', category: 'General', description: 'Checks for infection, sugar, protein, and hydration status.', turnaround: '1 hour', price: '$20', icon: 'bi bi-capsule-pill', color: 'linear-gradient(135deg, #f59e0b, #fbbf24)' },
-  { id: 5, name: 'Thyroid Panel', category: 'Endocrine', description: 'Assesses thyroid hormone balance and function.', turnaround: '4 hours', price: '$48', icon: 'bi bi-activity', color: 'linear-gradient(135deg, #0ea5e9, #38bdf8)' },
-  { id: 6, name: 'Vitamin D', category: 'Nutritional', description: 'Measures vitamin D status and deficiency risk.', turnaround: '5 hours', price: '$45', icon: 'bi bi-sun', color: 'linear-gradient(135deg, #f97316, #fb923c)' },
+const tests = computed(() => labStore.tests)
+const total = computed(() => labStore.pagination.total)
+const totalPages = computed(() => labStore.pagination.last_page || 1)
+const start = computed(() => (total.value === 0 ? 0 : (currentPage.value - 1) * labStore.pagination.per_page + 1))
+const end = computed(() => Math.min(currentPage.value * labStore.pagination.per_page, total.value))
+
+const categoryOptions = computed(() => [...new Set(labStore.tests.map((t) => t.category).filter(Boolean))])
+
+const activeCount = computed(() => labStore.tests.filter((t) => t.status === 'active').length)
+const metricCards = computed(() => [
+  { id: 'total-tests', label: 'Total Tests', value: total.value, icon: 'bi bi-eyedropper', color: 'var(--primary)' },
+  { id: 'active', label: 'Active', value: activeCount.value, icon: 'bi bi-check2-circle', color: 'var(--success)' },
+  { id: 'inactive', label: 'Inactive', value: total.value - activeCount.value, icon: 'bi bi-pause-circle', color: 'var(--warning)' },
+  { id: 'categories', label: 'Categories', value: categoryOptions.value.length, icon: 'bi bi-tags', color: 'var(--purple)' },
 ])
+
+const load = async () => {
+  loading.value = true
+  try {
+    await labStore.fetchTests({
+      page: currentPage.value,
+      search: search.value || undefined,
+      category: filterCategory.value || undefined,
+      status: filterStatus.value || undefined,
+      per_page: 10,
+    })
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(search, () => {
+  currentPage.value = 1
+  load()
+})
+
+watch(currentPage, () => load())
 
 const form = ref(blankForm())
 
 function blankForm() {
-  return { name: '', category: categories[0], description: '', turnaround: '', price: '' }
+  return { name: '', code: '', category: '', description: '', price: null, turnaround_time: null, status: 'active' }
 }
 
 function openForm(t) {
@@ -155,27 +239,39 @@ function openForm(t) {
 function validate() {
   const errs = {}
   if (!form.value.name.trim()) errs.name = 'Test name is required'
+  if (form.value.price === null || form.value.price === '' || Number(form.value.price) < 0) errs.price = 'Enter a valid price'
   errors.value = errs
   return Object.keys(errs).length === 0
 }
 
-function saveTest() {
+async function saveTest() {
   if (saving.value) return
   if (!validate()) return
   saving.value = true
-  setTimeout(() => {
+  try {
+    const payload = {
+      name: form.value.name,
+      code: form.value.code,
+      category: form.value.category,
+      description: form.value.description,
+      price: Number(form.value.price),
+      turnaround_time: form.value.turnaround_time,
+      status: form.value.status,
+    }
     if (editing.value) {
-      const i = tests.value.findIndex((x) => x.id === editing.value)
-      if (i > -1) tests.value[i] = { ...tests.value[i], ...form.value }
+      await labStore.editTest(editing.value, payload)
       toast.success('Test updated successfully')
     } else {
-      const id = Math.max(0, ...tests.value.map((x) => x.id)) + 1
-      tests.value.unshift({ ...form.value, id, icon: 'bi bi-flask', color: 'linear-gradient(135deg, #2563eb, #60a5fa)' })
+      await labStore.addTest(payload)
       toast.success('Test added successfully')
     }
-    saving.value = false
     showForm.value = false
-  }, 500)
+    await load()
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    saving.value = false
+  }
 }
 
 function openDelete(t) {
@@ -183,116 +279,38 @@ function openDelete(t) {
   showDelete.value = true
 }
 
-function confirmDelete() {
-  tests.value = tests.value.filter((x) => x.id !== deleteTarget.value.id)
-  toast.success(`Test ${deleteTarget.value.name} deleted`)
-  showDelete.value = false
-  deleteTarget.value = null
+async function confirmDelete() {
+  try {
+    await labStore.removeTest(deleteTarget.value.id)
+    toast.success(`Test ${deleteTarget.value.name} deleted`)
+    showDelete.value = false
+    deleteTarget.value = null
+    await load()
+  } catch (error) {
+    toast.error(error.message)
+  }
 }
 
-const handleManage = () => {
-  toast.info('Test management options are opening\u2026')
-}
+const hasActiveFilters = computed(() => Boolean(search.value || filterCategory.value || filterStatus.value))
 
 const resetFilters = () => {
   search.value = ''
   filterCategory.value = ''
+  filterStatus.value = ''
+  currentPage.value = 1
 }
 
-const hasActiveFilters = computed(() => Boolean(search.value || filterCategory.value))
-
-const filteredTests = computed(() => {
-  return tests.value.filter((t) => {
-    const query = search.value.trim().toLowerCase()
-    const matchesQuery =
-      !query ||
-      t.name.toLowerCase().includes(query) ||
-      t.description.toLowerCase().includes(query) ||
-      t.category.toLowerCase().includes(query)
-    const matchesCategory = !filterCategory.value || t.category === filterCategory.value
-    return matchesQuery && matchesCategory
-  })
-})
+onMounted(load)
 </script>
 
 <style scoped>
-.test-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 1rem;
-}
-
-.test-card {
-  padding: 1rem 1.1rem;
-  display: flex;
-  flex-direction: column;
-}
-
-.test-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.7rem;
-  margin-bottom: 0.85rem;
-}
-
-.icon-box {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 1.15rem;
-}
-
-.test-body {
-  flex: 1;
-}
-
-.test-card h3 {
-  font-size: 15px;
-  margin: 0 0 0.4rem;
-}
-
-.test-card p {
-  margin: 0;
-  color: var(--text-muted);
-  line-height: 1.5;
-  font-size: 12.5px;
-}
-
-.meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: 0.85rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.meta-row span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.test-actions {
+.justify-end {
   justify-content: flex-end;
-  margin-top: 0.6rem;
 }
 
-.empty-wrap {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 640px) {
-  .test-grid {
-    grid-template-columns: 1fr;
-  }
+.table-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
 }
 </style>

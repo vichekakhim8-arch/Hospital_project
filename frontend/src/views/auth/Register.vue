@@ -164,16 +164,17 @@ async function handleRegister() {
   if (loading.value || !validateAll()) return
   loading.value = true
   try {
-    await new Promise((r) => setTimeout(r, 1100))
-    await authStore.login({
+    const result = await authStore.register({
       name: form.name,
       email: form.email,
-      role: form.role,
+      password: form.password,
+      password_confirmation: form.confirm,
+      role: 'patient',
     })
     toast.success('Account created successfully!')
-    setTimeout(() => router.push(getDashboardRouteForRole(form.role)), 450)
+    setTimeout(() => router.push(getDashboardRouteForRole(result.user?.role)), 450)
   } catch (e) {
-    toast.error('Something went wrong. Please try again.')
+    toast.error(e.message || 'Something went wrong. Please try again.')
   } finally {
     loading.value = false
   }

@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -11,6 +13,8 @@ use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
+    use ApiResponseTrait;
+
     /**
      * Roles a normal Admin may assign to users.
      * The Super Admin role is intentionally absent.
@@ -33,16 +37,25 @@ class UserController extends Controller
             $query->whereNotIn('role', User::SUPER_ADMIN_ROLES);
         }
 
-        return response()->json($query->orderBy('id')->get(['id', 'name', 'email', 'role', 'created_at']));
+        $users = $query
+            ->when($request->search, fn ($q) => $q->where(function ($q) use ($request) {
+                $q->where('name', 'like', "%{$request->search}%")
+                    ->orWhere('email', 'like', "%{$request->search}%");
+            }))
+            ->when($request->role, fn ($q, $role) => $q->where('role', $role))
+            ->orderBy('id')
+            ->paginate($request->integer('per_page', 20));
+
+        return $this->success(UserResource::collection($users), 'Users retrieved successfully');
     }
 
     public function show(Request $request, User $user): JsonResponse
     {
         if (! $request->user()->isSuperAdmin() && $this->isSuperAdminUser($user)) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return $this->notFound();
         }
 
-        return response()->json($user->only(['id', 'name', 'email', 'role', 'created_at']));
+        return $this->success(new UserResource($user->load('doctor', 'patient')), 'User retrieved successfully');
     }
 
     public function store(Request $request): JsonResponse
@@ -50,7 +63,7 @@ class UserController extends Controller
         $data = $this->validated($request);
 
         if (! $request->user()->isSuperAdmin() && $this->isSuperAdminRole($data['role'])) {
-            return response()->json(['message' => 'Forbidden: the Super Admin role cannot be assigned.'], 403);
+            return $this->forbidden('The Super Admin role cannot be assigned.');
         }
 
         $user = User::create([
@@ -60,23 +73,23 @@ class UserController extends Controller
             'role' => $data['role'],
         ]);
 
-        return response()->json($user->only(['id', 'name', 'email', 'role', 'created_at']), 201);
+        return $this->success(new UserResource($user), 'User created successfully', 201);
     }
 
     public function update(Request $request, User $user): JsonResponse
     {
         if (! $request->user()->isSuperAdmin() && $this->isSuperAdminUser($user)) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return $this->notFound();
         }
 
         $data = $this->validated($request, $user);
 
         if (! $request->user()->isSuperAdmin() && $this->isSuperAdminRole($data['role'])) {
-            return response()->json(['message' => 'Forbidden: the Super Admin role cannot be assigned.'], 403);
+            return $this->forbidden('The Super Admin role cannot be assigned.');
         }
 
         if ($user->isSuperAdmin() && $request->user()->id === $user->id && ! $this->isSuperAdminRole($data['role'])) {
-            return response()->json(['message' => 'Forbidden: you cannot demote your own Super Admin account.'], 403);
+            return $this->forbidden('You cannot demote your own Super Admin account.');
         }
 
         $user->name = $data['name'];
@@ -89,22 +102,22 @@ class UserController extends Controller
 
         $user->save();
 
-        return response()->json($user->only(['id', 'name', 'email', 'role', 'created_at']));
+        return $this->success(new UserResource($user), 'User updated successfully');
     }
 
     public function destroy(Request $request, User $user): JsonResponse
     {
         if (! $request->user()->isSuperAdmin() && $this->isSuperAdminUser($user)) {
-            return response()->json(['message' => 'Not found.'], 404);
+            return $this->notFound();
         }
 
         if ($user->id === $request->user()->id) {
-            return response()->json(['message' => 'Forbidden: you cannot delete your own account.'], 403);
+            return $this->forbidden('You cannot delete your own account.');
         }
 
         $user->delete();
 
-        return response()->json(['message' => 'User deleted.']);
+        return $this->success(null, 'User deleted successfully');
     }
 
     protected function validated(Request $request, ?User $user = null): array

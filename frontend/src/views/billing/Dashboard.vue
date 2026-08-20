@@ -34,37 +34,41 @@
     <div class="split-2">
       <div class="card">
         <div class="card-head">
-          <div><h3>Revenue Trend</h3><div class="sub">Last 7 months</div></div>
-          <span class="chip success">+12.4%</span>
+          <div><h3>Revenue Trend</h3><div class="sub">Billings by month</div></div>
+          <span v-if="revenueTrend.length" class="chip success">Last {{ revenueTrend.length }} months</span>
         </div>
-        <div class="mini-chart">
-          <div v-for="item in revenueBars" :key="item.label" class="bar-group">
+        <LoadingState v-if="loadingReports" text="Loading revenue…" />
+        <div v-else-if="revenueTrend.length" class="mini-chart">
+          <div v-for="item in revenueTrend" :key="item.label" class="bar-group">
             <span class="bar" :style="{ height: item.value + '%' }" aria-hidden="true"></span>
             <small>{{ item.label }}</small>
           </div>
         </div>
+        <EmptyState v-else icon="bi bi-graph-up" title="No revenue data yet" message="Create invoices to see revenue trends." />
       </div>
 
       <div class="card">
         <div class="card-head">
-          <div><h3>Outstanding</h3><div class="sub">Accounts requiring attention</div></div>
-          <span class="chip warning">7 accounts</span>
+          <div><h3>Outstanding</h3><div class="sub">Unpaid invoices requiring attention</div></div>
+          <span class="chip warning">{{ outstanding.length }} accounts</span>
         </div>
-        <div class="stack-list">
-          <div class="stack-item" v-for="item in outstanding" :key="item.name">
+        <LoadingState v-if="loadingInvoices" text="Loading outstanding…" />
+        <div v-else-if="outstanding.length" class="stack-list">
+          <div class="stack-item" v-for="item in outstanding" :key="item.id">
             <div class="stack-user">
-              <div class="avatar sm">{{ initials(item.name) }}</div>
+              <div class="avatar sm">{{ initials(item.patient?.name) }}</div>
               <div>
-                <strong>{{ item.name }}</strong>
-                <small>{{ item.date }}</small>
+                <strong>{{ item.patient?.name || '—' }}</strong>
+                <small>{{ invoiceLabel(item.invoice_number, item.id) }} · {{ formatDate(item.due_date) }}</small>
               </div>
             </div>
             <div class="amount-block">
-              <span>{{ item.amount }}</span>
-              <small>{{ item.status }}</small>
+              <span>{{ formatCurrency(balanceDue(item)) }}</span>
+              <small>{{ statusLabel(item.status) }}</small>
             </div>
           </div>
         </div>
+        <EmptyState v-else icon="bi bi-check2-all" title="All settled" message="No outstanding invoices at the moment." />
       </div>
     </div>
 
@@ -87,52 +91,66 @@
           </thead>
           <tbody>
             <tr v-for="invoice in invoices" :key="invoice.id">
-              <td data-label="Invoice"><span class="muted">#INV-{{ invoice.id }}</span></td>
+              <td data-label="Invoice"><span class="muted">{{ invoiceLabel(invoice.invoice_number, invoice.id) }}</span></td>
               <td data-label="Patient">
                 <div class="cell-user">
-                  <div class="avatar sm">{{ initials(invoice.patient) }}</div>
-                  <div class="name">{{ invoice.patient }}</div>
+                  <div class="avatar sm">{{ initials(invoice.patient?.name) }}</div>
+                  <div class="name">{{ invoice.patient?.name || '—' }}</div>
                 </div>
               </td>
-              <td data-label="Created"><span class="muted">{{ invoice.date }}</span></td>
-              <td data-label="Amount"><span class="strong">{{ invoice.amount }}</span></td>
-              <td data-label="Method">{{ invoice.method }}</td>
-              <td data-label="Status"><span class="badge" :class="badgeClass(invoice.status)">{{ invoice.status }}</span></td>
+              <td data-label="Created"><span class="muted">{{ formatDate(invoice.invoice_date) }}</span></td>
+              <td data-label="Amount"><span class="strong">{{ formatCurrency(invoice.total) }}</span></td>
+              <td data-label="Method"><span class="muted">{{ invoice.payments?.[0]?.payment_method ? methodLabel(invoice.payments[0].payment_method) : '—' }}</span></td>
+              <td data-label="Status"><span class="badge" :class="badgeClass(invoice.status)">{{ statusLabel(invoice.status) }}</span></td>
             </tr>
-            <tr v-if="!invoices.length"><td colspan="6"><EmptyState icon="bi bi-receipt" title="No invoices yet" message="Create your first invoice to get started." /></td></tr>
+            <tr v-if="!invoices.length">
+              <td colspan="6"><EmptyState icon="bi bi-receipt" title="No invoices yet" message="Create your first invoice to get started." /></td>
+            </tr>
           </tbody>
         </table>
       </div>
     </div>
 
-    <!-- New invoice modal -->
     <AppModal v-model="showForm" title="New Invoice">
       <form novalidate>
         <div class="grid grid-2">
           <div class="form-group">
             <label class="form-label" for="inv-patient">Patient</label>
-            <input id="inv-patient" class="form-control" :class="{ 'is-invalid': errors.patient }" v-model="form.patient" placeholder="e.g. Sarah Johnson" />
-            <div v-if="errors.patient" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient }}</div>
+            <select id="inv-patient" class="form-control form-select" :class="{ 'is-invalid': errors.patient_id }" v-model="form.patient_id">
+              <option value="" disabled>Select a patient…</option>
+              <option v-for="p in patients" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+            <div v-if="errors.patient_id" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient_id }}</div>
           </div>
           <div class="form-group">
-            <label class="form-label" for="inv-amount">Amount</label>
-            <input id="inv-amount" class="form-control" type="number" min="0" step="0.01" :class="{ 'is-invalid': errors.amount }" v-model.number="form.amount" placeholder="e.g. 250" />
-            <div v-if="errors.amount" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.amount }}</div>
+            <label class="form-label" for="inv-amount">Subtotal</label>
+            <input id="inv-amount" class="form-control" type="number" min="0" step="0.01" :class="{ 'is-invalid': errors.subtotal }" v-model.number="form.subtotal" placeholder="e.g. 250" />
+            <div v-if="errors.subtotal" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.subtotal }}</div>
           </div>
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="inv-method">Payment method</label>
-            <select id="inv-method" class="form-control form-select" v-model="form.method">
-              <option v-for="m in methods" :key="m" :value="m">{{ m }}</option>
-            </select>
+            <label class="form-label" for="inv-discount">Discount</label>
+            <input id="inv-discount" class="form-control" type="number" min="0" step="0.01" v-model.number="form.discount" placeholder="e.g. 10" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="inv-status">Status</label>
-            <select id="inv-status" class="form-control form-select" v-model="form.status">
-              <option v-for="s in statuses" :key="s" :value="s">{{ s }}</option>
-            </select>
+            <label class="form-label" for="inv-tax">Tax %</label>
+            <input id="inv-tax" class="form-control" type="number" min="0" max="100" step="0.01" v-model.number="form.tax_percent" placeholder="e.g. 10" />
           </div>
+        </div>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="inv-date">Invoice date</label>
+            <input id="inv-date" class="form-control" type="date" v-model="form.invoice_date" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-due">Due date</label>
+            <input id="inv-due" class="form-control" type="date" v-model="form.due_date" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="inv-notes">Notes</label>
+          <textarea id="inv-notes" class="form-control" v-model="form.notes" rows="2" placeholder="Optional invoice notes"></textarea>
         </div>
       </form>
       <template #footer>
@@ -148,29 +166,39 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
 import { useAuthStore } from '../../stores/authStore'
-import { getGreeting, getTodayLabel } from '../../utils/formatters'
+import { useBillingStore } from '../../stores/billingStore'
+import { usePatientStore } from '../../stores/patientStore'
+import { getGreeting, getTodayLabel, formatCurrency, formatDate } from '../../utils/formatters'
 import DashboardHeader from '../../components/common/DashboardHeader.vue'
 import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
 import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import AppModal from '../../components/common/AppModal.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
 
 const toast = useToast()
 const auth = useAuthStore()
+const billingStore = useBillingStore()
+const patientStore = usePatientStore()
 
 const greeting = computed(() => getGreeting(auth.user?.name))
 const subtitle = computed(() => `Financial overview — ${getTodayLabel()}`)
 
 const selectedRange = ref('This Week')
 
-/* ── Toolbar state (search / category / view) ── */
 const searchQuery = ref('')
 const activeCategory = ref('All')
 const gridView = ref('grid')
+
+const loadingReports = ref(false)
+const loadingInvoices = ref(false)
+
+const revenueReport = computed(() => billingStore.revenueReport)
+const invoices = computed(() => billingStore.invoices)
 
 const categories = computed(() => {
   const groups = [...new Set(metricCards.value.map((card) => card.group).filter(Boolean))]
@@ -182,49 +210,83 @@ const filteredCards = computed(() => {
   return metricCards.value.filter((card) => card.group === activeCategory.value)
 })
 
-const stats = ref([
-  { label: 'Total Revenue', value: '$48,260', color: 'var(--primary)', icon: 'bi bi-currency-dollar', group: 'Revenue' },
-  { label: 'Collected', value: '$35,990', color: 'var(--success)', icon: 'bi bi-check2-circle', group: 'Collections' },
-  { label: 'Pending', value: '$9,740', color: 'var(--warning)', icon: 'bi bi-hourglass-split', group: 'Collections' },
-  { label: 'Refunds', value: '$1,530', color: 'var(--danger)', icon: 'bi bi-arrow-counterclockwise', group: 'Collections' },
-])
+const metricCards = computed(() => {
+  const report = revenueReport.value
+  const collected = report?.billing_revenue ?? 0
+  const billed = report?.billing_total ?? 0
+  return [
+    {
+      id: 'total-revenue',
+      label: 'Total Revenue',
+      value: formatCurrency(report?.total_revenue ?? 0),
+      color: 'var(--primary)',
+      icon: 'bi bi-currency-dollar',
+      group: 'Revenue',
+    },
+    {
+      id: 'collected',
+      label: 'Collected',
+      value: formatCurrency(collected),
+      color: 'var(--success)',
+      icon: 'bi bi-check2-circle',
+      group: 'Collections',
+    },
+    {
+      id: 'outstanding',
+      label: 'Outstanding',
+      value: formatCurrency(Math.max(0, billed - collected)),
+      color: 'var(--warning)',
+      icon: 'bi bi-hourglass-split',
+      group: 'Collections',
+    },
+    {
+      id: 'pharmacy-revenue',
+      label: 'Pharmacy',
+      value: formatCurrency(report?.pharmacy_revenue ?? 0),
+      color: 'var(--purple)',
+      icon: 'bi bi-capsule',
+      group: 'Revenue',
+    },
+  ]
+})
 
-const metricCards = computed(() =>
-  stats.value.map((stat) => ({
-    id: stat.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-    label: stat.label,
-    value: stat.value,
-    icon: stat.icon,
-    color: stat.color,
-    group: stat.group,
-  }))
+const revenueTrend = computed(() => {
+  const reportInvoices = revenueReport.value?.invoices ?? []
+  const months = new Map()
+  for (const inv of reportInvoices) {
+    const d = new Date(inv.invoice_date)
+    if (isNaN(d)) continue
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    const label = d.toLocaleDateString('en-US', { month: 'short' })
+    const entry = months.get(key) ?? { label, value: 0 }
+    entry.value += Number(inv.amount_paid ?? 0)
+    months.set(key, entry)
+  }
+  const max = Math.max(1, ...[...months.values()].map((m) => m.value))
+  return [...months.values()].map((m) => ({ ...m, value: Math.max(4, Math.round((m.value / max) * 100)) }))
+})
+
+const outstanding = computed(() =>
+  (revenueReport.value?.invoices ?? []).filter((i) => ['issued', 'partially_paid'].includes(i.status))
 )
 
-const revenueBars = ref([
-  { label: 'Jan', value: 42 },
-  { label: 'Feb', value: 58 },
-  { label: 'Mar', value: 49 },
-  { label: 'Apr', value: 72 },
-  { label: 'May', value: 66 },
-  { label: 'Jun', value: 82 },
-  { label: 'Jul', value: 91 },
-])
+const loadDashboard = async () => {
+  loadingReports.value = true
+  loadingInvoices.value = true
+  try {
+    await billingStore.fetchRevenueReport()
+    await billingStore.fetchInvoices({ per_page: 6 })
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    loadingReports.value = false
+    loadingInvoices.value = false
+  }
+}
 
-const outstanding = ref([
-  { name: 'Sarah Johnson', date: 'Due today', amount: '$780', status: 'Pending' },
-  { name: 'Michael Chen', date: 'Due in 2 days', amount: '$1,260', status: 'Follow up' },
-  { name: 'Emily Davis', date: 'Due in 4 days', amount: '$460', status: 'Review' },
-])
+watch(selectedRange, () => loadDashboard())
 
-const invoices = ref([
-  { id: 1045, patient: 'Sarah Johnson', date: 'Aug 18, 2026', amount: '$780', method: 'Card', status: 'Paid' },
-  { id: 1046, patient: 'Michael Chen', date: 'Aug 18, 2026', amount: '$1,260', method: 'Insurance', status: 'Pending' },
-  { id: 1047, patient: 'Emily Davis', date: 'Aug 17, 2026', amount: '$460', method: 'Cash', status: 'Paid' },
-  { id: 1048, patient: 'Robert Wilson', date: 'Aug 16, 2026', amount: '$2,150', method: 'Bank Transfer', status: 'Overdue' },
-])
-
-const methods = ['Card', 'Cash', 'Insurance', 'Bank Transfer']
-const statuses = ['Paid', 'Pending', 'Overdue']
+const patients = computed(() => patientStore.list)
 
 const showForm = ref(false)
 const saving = ref(false)
@@ -232,7 +294,8 @@ const errors = ref({})
 const form = ref(blankForm())
 
 function blankForm() {
-  return { patient: '', amount: null, method: methods[0], status: 'Pending' }
+  const today = new Date().toISOString().slice(0, 10)
+  return { patient_id: '', subtotal: null, discount: 0, tax_percent: 0, invoice_date: today, due_date: '', notes: '' }
 }
 
 function openForm() {
@@ -243,38 +306,59 @@ function openForm() {
 
 function validate() {
   const errs = {}
-  if (!form.value.patient.trim()) errs.patient = 'Patient name is required'
-  if (!form.value.amount || form.value.amount <= 0) errs.amount = 'Enter a valid amount'
+  if (!form.value.patient_id) errs.patient_id = 'Select a patient'
+  if (!form.value.subtotal || form.value.subtotal <= 0) errs.subtotal = 'Enter a valid subtotal'
   errors.value = errs
   return Object.keys(errs).length === 0
 }
 
-function save() {
+async function save() {
   if (saving.value) return
   if (!validate()) return
   saving.value = true
-  setTimeout(() => {
-    const id = Math.max(1000, ...invoices.value.map((x) => x.id)) + 1
-    const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    const amount = '$' + Number(form.value.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    invoices.value.unshift({ id, patient: form.value.patient, date, amount, method: form.value.method, status: form.value.status })
-    toast.success(`Invoice #INV-${id} created`)
-    saving.value = false
+  try {
+    await billingStore.addInvoice({
+      patient_id: form.value.patient_id,
+      subtotal: Number(form.value.subtotal),
+      discount: Number(form.value.discount || 0),
+      tax_percent: Number(form.value.tax_percent || 0),
+      invoice_date: form.value.invoice_date,
+      due_date: form.value.due_date || undefined,
+      notes: form.value.notes,
+    })
+    toast.success('Invoice created successfully')
     showForm.value = false
-  }, 400)
+    await loadDashboard()
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    saving.value = false
+  }
 }
 
 const handleExport = () => {
   toast.info('Invoice export is being prepared…')
 }
 
-const initials = (name) => name.split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase()
+const balanceDue = (invoice) => Math.max(0, Number(invoice.total ?? 0) - Number(invoice.amount_paid ?? 0))
+const invoiceLabel = (number, id) => number || `#INV-${id}`
+const statusLabel = (s) =>
+  ({ draft: 'Draft', issued: 'Issued', partially_paid: 'Partially Paid', paid: 'Paid', cancelled: 'Cancelled' }[s] || s || '—')
+const methodLabel = (m) => ({ cash: 'Cash', card: 'Card', mobile: 'Mobile', insurance: 'Insurance' }[m] || m || '—')
 
-const badgeClass = (status) => {
-  if (status === 'Paid') return 'badge-success'
-  if (status === 'Pending') return 'badge-warning'
-  return 'badge-danger'
-}
+const badgeClass = (status) =>
+  ({ paid: 'badge-success', issued: 'badge-warning', partially_paid: 'badge-info', draft: 'badge-muted', cancelled: 'badge-danger' }[status] || 'badge-muted')
+
+const initials = (name) => (name || 'NA').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase() || 'NA'
+
+onMounted(async () => {
+  loadDashboard()
+  try {
+    await patientStore.fetchPatients({ per_page: 50 })
+  } catch (error) {
+    toast.error(error.message)
+  }
+})
 </script>
 
 <style scoped>
@@ -302,7 +386,7 @@ const badgeClass = (status) => {
 .mini-chart {
   height: 200px;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
   align-items: end;
   gap: 0.7rem;
   padding: 1rem 1.25rem 0.35rem;

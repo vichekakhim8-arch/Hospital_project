@@ -2,11 +2,11 @@
   <div class="page">
     <PageHeader title="Billing Reports" subtitle="Key performance metrics, collections and revenue analysis.">
       <template #actions>
-        <button class="btn btn-outline" type="button" @click="toast.info('Showing reports for this month')">
+        <button class="btn btn-outline" type="button" @click="applyRange(30)">
           <i class="bi bi-calendar3" aria-hidden="true"></i>
-          This Month
+          Last 30 Days
         </button>
-        <button class="btn btn-primary" type="button" @click="toast.info('Report generation is being prepared…')">
+        <button class="btn btn-primary" type="button" @click="regenerate">
           <i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>
           Generate Report
         </button>
@@ -19,12 +19,13 @@
       <div class="card">
         <div class="card-head">
           <div><h3>Collection Rate</h3><div class="sub">Share of invoiced amount collected</div></div>
-          <span class="chip success">92.4%</span>
+          <span class="chip success">{{ collectionRate }}%</span>
         </div>
-        <div class="ring-wrap">
-          <div class="ring-chart" role="img" aria-label="Collection rate 92.4%">
+        <LoadingState v-if="loading" text="Loading report…" />
+        <div v-else class="ring-wrap">
+          <div class="ring-chart" role="img" :aria-label="`Collection rate ${collectionRate}%`">
             <div class="ring-inner">
-              <strong>92.4%</strong>
+              <strong>{{ collectionRate }}%</strong>
               <small>Collected</small>
             </div>
           </div>
@@ -34,76 +35,141 @@
       <div class="card">
         <div class="card-head">
           <div><h3>Monthly Revenue</h3><div class="sub">Billings by month</div></div>
-          <span class="chip warning">+8.1%</span>
         </div>
-        <div class="mini-chart">
+        <LoadingState v-if="loading" text="Loading revenue…" />
+        <div v-else-if="monthlyRevenue.length" class="mini-chart">
           <div v-for="item in monthlyRevenue" :key="item.label" class="bar-group">
             <span class="bar" :style="{ height: item.value + '%' }" aria-hidden="true"></span>
             <small>{{ item.label }}</small>
           </div>
         </div>
+        <EmptyState v-else icon="bi bi-graph-up" title="No revenue data" message="Create invoices to see revenue trends." />
       </div>
     </div>
 
     <div class="card mt-3">
       <div class="card-head">
-        <div><h3>Department Performance</h3><div class="sub">Collection efficiency by department</div></div>
+        <div><h3>Invoice Breakdown</h3><div class="sub">Per-invoice collection within the selected period</div></div>
       </div>
-      <div class="report-list">
-        <div class="report-row" v-for="row in departments" :key="row.name">
+      <LoadingState v-if="loading" text="Loading invoices…" />
+      <div v-else-if="invoiceRows.length" class="report-list">
+        <div class="report-row" v-for="row in invoiceRows" :key="row.id">
           <div class="report-name">
             <span>{{ row.name }}</span>
-            <small>{{ row.patients }} patients</small>
+            <small>{{ row.patient }}</small>
           </div>
-          <div class="report-bar"><span :style="{ width: row.value + '%', background: row.color }" aria-hidden="true"></span></div>
-          <div class="report-value">{{ row.value }}%</div>
+          <div class="report-bar">
+            <span :style="{ width: row.value + '%', background: row.color }" aria-hidden="true"></span>
+          </div>
+          <div class="report-value">{{ formatCurrency(row.paid) }} / {{ formatCurrency(row.total) }}</div>
         </div>
       </div>
+      <EmptyState v-else icon="bi bi-receipt" title="No invoices in period" message="Adjust the period or create invoices first." />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
+import { useBillingStore } from '../../stores/billingStore'
+import { formatCurrency } from '../../utils/formatters'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 
 const toast = useToast()
+const billingStore = useBillingStore()
 
-const summary = ref([
-  { label: 'Annual Revenue', value: '$518K', color: 'var(--primary)', icon: 'bi bi-graph-up-arrow' },
-  { label: 'Outstanding', value: '$24.6K', color: 'var(--warning)', icon: 'bi bi-exclamation-circle' },
-  { label: 'Paid This Month', value: '$39.8K', color: 'var(--success)', icon: 'bi bi-check2-circle' },
-  { label: 'Refund Rate', value: '2.9%', color: 'var(--danger)', icon: 'bi bi-arrow-counterclockwise' },
-])
+const loading = ref(false)
 
-const metricCards = computed(() =>
-  summary.value.map((item) => ({
-    id: item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-    label: item.label,
-    value: item.value,
-    icon: item.icon,
-    color: item.color,
-  }))
+const report = computed(() => billingStore.revenueReport)
+
+const collectionRate = computed(() => {
+  const billed = report.value?.billing_total ?? 0
+  if (!billed) return 0
+  return Math.round(((report.value.billing_revenue ?? 0) / billed) * 100)
+})
+
+const metricCards = computed(() => {
+  const r = report.value
+  return [
+    { id: 'billing-revenue', label: 'Billing Revenue', value: formatCurrency(r?.billing_revenue ?? 0), color: 'var(--primary)', icon: 'bi bi-receipt' },
+    { id: 'pharmacy-revenue', label: 'Pharmacy Revenue', value: formatCurrency(r?.pharmacy_revenue ?? 0), color: 'var(--success)', icon: 'bi bi-capsule' },
+    { id: 'total-revenue', label: 'Total Revenue', value: formatCurrency(r?.total_revenue ?? 0), color: 'var(--purple)', icon: 'bi bi-graph-up-arrow' },
+    { id: 'invoices', label: 'Invoices', value: r?.invoice_count ?? 0, color: 'var(--warning)', icon: 'bi bi-file-earmark-text' },
+  ]
+})
+
+const monthlyRevenue = computed(() => {
+  const list = report.value?.invoices ?? []
+  const months = new Map()
+  for (const inv of list) {
+    const d = new Date(inv.invoice_date)
+    if (isNaN(d)) continue
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    const label = d.toLocaleDateString('en-US', { month: 'short' })
+    const entry = months.get(key) ?? { label, value: 0 }
+    entry.value += Number(inv.total ?? 0)
+    months.set(key, entry)
+  }
+  const max = Math.max(1, ...[...months.values()].map((m) => m.value))
+  return [...months.values()].map((m) => ({ ...m, value: Math.max(4, Math.round((m.value / max) * 100)) }))
+})
+
+const invoiceRows = computed(() =>
+  (report.value?.invoices ?? [])
+    .slice()
+    .sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0))
+    .slice(0, 8)
+    .map((inv) => {
+      const total = Number(inv.total) || 0
+      const paid = Number(inv.amount_paid) || 0
+      const max = Math.max(1, ...[...(report.value?.invoices ?? [])].map((i) => Number(i.total) || 0))
+      return {
+        id: inv.id,
+        name: inv.invoice_number || `#INV-${inv.id}`,
+        patient: inv.patient?.name || '—',
+        paid,
+        total,
+        value: Math.round((total / max) * 100),
+        color: inv.status === 'paid' ? 'var(--success)' : 'var(--primary)',
+      }
+    })
 )
 
-const monthlyRevenue = ref([
-  { label: 'Jan', value: 55 },
-  { label: 'Feb', value: 62 },
-  { label: 'Mar', value: 59 },
-  { label: 'Apr', value: 73 },
-  { label: 'May', value: 78 },
-  { label: 'Jun', value: 86 },
-  { label: 'Jul', value: 92 },
-])
+const load = async () => {
+  loading.value = true
+  try {
+    await billingStore.fetchRevenueReport()
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    loading.value = false
+  }
+}
 
-const departments = ref([
-  { name: 'Cardiology', patients: 142, value: 96, color: 'var(--primary)' },
-  { name: 'Neurology', patients: 118, value: 82, color: 'var(--success)' },
-  { name: 'Orthopedics', patients: 96, value: 76, color: 'var(--warning)' },
-  { name: 'Pediatrics', patients: 88, value: 72, color: '#8b5cf6' },
-])
+const applyRange = async (days) => {
+  loading.value = true
+  try {
+    const to = new Date().toISOString().slice(0, 10)
+    const from = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
+    await billingStore.fetchRevenueReport({ from, to })
+    toast.success(`Showing report for the last ${days} days`)
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    loading.value = false
+  }
+}
+
+const regenerate = async () => {
+  toast.info('Report is being generated…')
+  await load()
+}
+
+onMounted(load)
 </script>
 
 <style scoped>
@@ -171,7 +237,7 @@ const departments = ref([
 .mini-chart {
   height: 200px;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
   align-items: end;
   gap: 0.7rem;
   padding: 1rem 1.25rem 0.35rem;

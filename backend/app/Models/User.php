@@ -65,4 +65,19 @@ class User extends Authenticatable
     {
         return in_array(strtolower((string) $this->role), self::SUPER_ADMIN_ROLES, true);
     }
+
+    public function doctor()
+    {
+        return $this->hasOne(Doctor::class);
+    }
+
+    public function patient()
+    {
+        return $this->hasOne(Patient::class);
+    }
+
+    public function notifications()
+    {
+        return $this->hasMany(Notification::class);
+    }
 }

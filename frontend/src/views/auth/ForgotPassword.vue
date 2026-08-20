@@ -53,6 +53,7 @@
 import { ref, reactive } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useToast } from 'vue-toastification'
+import { forgotPassword } from '../../services/authService'
 import logo from '../../assets/logo.png'
 
 const toast = useToast()
@@ -87,22 +88,18 @@ function validateAll() {
   return !errors.email
 }
 
-async function mockSendReset() {
-  await new Promise((resolve) => setTimeout(resolve, 1100))
-}
-
 async function handleSubmit() {
   if (loading.value) return
   if (!validateAll()) return
 
   loading.value = true
   try {
-    await mockSendReset()
+    await forgotPassword(form.email)
     toast.success('Password reset link sent to your email!')
     form.email = ''
     touched.email = false
   } catch (e) {
-    toast.error('Something went wrong. Please try again.')
+    toast.error(e.message || 'Something went wrong. Please try again.')
   } finally {
     loading.value = false
   }

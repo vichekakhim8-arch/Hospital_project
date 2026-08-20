@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <PageHeader title="System Settings" subtitle="Global platform configuration and policies." />
+    <PageHeader title="System Settings" subtitle="Global queue configuration and platform policies." />
 
     <div class="card card-pad">
       <div class="tabs">
@@ -16,56 +16,35 @@
         </button>
       </div>
 
-      <div v-show="active === 'general'">
-        <div class="form-group">
-          <label class="form-label" for="s-name">Platform Name</label>
-          <input id="s-name" class="form-control" v-model="settings.platformName" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="s-email">Support Email</label>
-          <input id="s-email" class="form-control" type="email" v-model="settings.supportEmail" />
-        </div>
+      <div v-show="active === 'queue'">
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="s-lang">Default Language</label>
-            <select id="s-lang" class="form-control form-select" v-model="settings.language"><option>English</option><option>Spanish</option><option>French</option></select>
+            <label class="form-label" for="q-prefix">Queue Number Prefix</label>
+            <input id="q-prefix" class="form-control" v-model="form.prefix" maxlength="10" placeholder="e.g. Q" />
+            <small class="muted">Appears at the start of every queue number (e.g. Q250819-001).</small>
           </div>
           <div class="form-group">
-            <label class="form-label">Maintenance Mode</label>
-            <div class="seg">
-              <button class="seg-btn" :class="{ active: settings.maintenance === false }" type="button" @click="settings.maintenance = false">Off</button>
-              <button class="seg-btn" :class="{ active: settings.maintenance === true }" type="button" @click="settings.maintenance = true">On</button>
-            </div>
+            <label class="form-label" for="q-interval">Appointment Interval (minutes)</label>
+            <input id="q-interval" class="form-control" type="number" min="1" max="120" v-model.number="form.interval_minutes" />
+            <small class="muted">Estimated minutes between consecutive appointments.</small>
           </div>
         </div>
       </div>
 
-      <div v-show="active === 'security'">
-        <div class="form-group">
-          <label class="form-label" for="s-policy">Password Policy</label>
-          <select id="s-policy" class="form-control form-select" v-model="settings.policy"><option>Low (6+ chars)</option><option>Medium (8+ with numbers)</option><option>High (12+ mixed)</option></select>
-        </div>
+      <div v-show="active === 'general'">
         <label class="toggle-row">
-          <div><div class="strong">Enforce 2FA for Admins</div><div class="muted toggle-desc">Require two-factor for all admin accounts</div></div>
-          <label class="switch"><input type="checkbox" v-model="settings.twoFA" aria-label="Enforce 2FA for Admins" /><span class="slider"></span></label>
-        </label>
-        <label class="toggle-row">
-          <div><div class="strong">Cross-Hospital Isolation</div><div class="muted toggle-desc">Prevent data sharing between hospitals</div></div>
-          <label class="switch"><input type="checkbox" v-model="settings.isolation" aria-label="Cross-Hospital Isolation" /><span class="slider"></span></label>
-        </label>
-        <label class="toggle-row">
-          <div><div class="strong">API Access Logging</div><div class="muted toggle-desc">Record all API requests</div></div>
-          <label class="switch"><input type="checkbox" v-model="settings.apiLog" aria-label="API Access Logging" /><span class="slider"></span></label>
-        </label>
-      </div>
-
-      <div v-show="active === 'integrations'">
-        <label class="toggle-row" v-for="i in integrations" :key="i.key">
           <div>
-            <div class="strong"><i :class="i.icon" style="color:var(--primary);margin-right:0.4rem" aria-hidden="true"></i>{{ i.label }}</div>
-            <div class="muted toggle-desc">{{ i.desc }}</div>
+            <div class="strong"><i class="bi bi-clock-history" style="color:var(--primary);margin-right:0.4rem" aria-hidden="true"></i>Queue Enabled</div>
+            <div class="muted toggle-desc">Patients are issued queue numbers when they check in at the reception</div>
           </div>
-          <label class="switch"><input type="checkbox" v-model="i.on" :aria-label="i.label" /><span class="slider"></span></label>
+          <span class="badge badge-success">Active</span>
+        </label>
+        <label class="toggle-row">
+          <div>
+            <div class="strong"><i class="bi bi-person-check" style="color:var(--primary);margin-right:0.4rem" aria-hidden="true"></i>Auto-call Next</div>
+            <div class="muted toggle-desc">Front desk calls the next patient in line automatically</div>
+          </div>
+          <span class="badge badge-success">Active</span>
         </label>
       </div>
 
@@ -83,57 +62,60 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
+import { useUserStore } from '../../stores/userStore'
 import PageHeader from '../../components/common/PageHeader.vue'
 
 const toast = useToast()
+const userStore = useUserStore()
 
 const tabs = [
+  { id: 'queue', label: 'Queue', icon: 'bi bi-sort-numeric-down' },
   { id: 'general', label: 'General', icon: 'bi bi-sliders' },
-  { id: 'security', label: 'Security', icon: 'bi bi-shield-lock' },
-  { id: 'integrations', label: 'Integrations', icon: 'bi bi-plug' },
 ]
-const active = ref('general')
+const active = ref('queue')
 const saving = ref(false)
 
-const settings = reactive({
-  platformName: 'Smart Hospital Platform',
-  supportEmail: 'support@smarthospital.com',
-  language: 'English',
-  policy: 'Medium (8+ with numbers)',
-  maintenance: false,
-  twoFA: true,
-  isolation: true,
-  apiLog: false,
+const form = reactive({
+  prefix: 'Q',
+  interval_minutes: 15,
 })
 
-const integrations = reactive([
-  { key: 'sms', label: 'SMS Gateway', desc: 'Send appointment reminders via SMS', icon: 'bi bi-chat-dots', on: true },
-  { key: 'email', label: 'Email Service', desc: 'Transactional and alert emails', icon: 'bi bi-envelope', on: true },
-  { key: 'payments', label: 'Payment Provider', desc: 'Online invoice payments', icon: 'bi bi-credit-card', on: false },
-  { key: 'analytics', label: 'Analytics', desc: 'Third-party usage analytics', icon: 'bi bi-graph-up', on: false },
-])
+async function loadSettings() {
+  try {
+    const settings = await userStore.fetchQueueSettings()
+    if (settings && typeof settings === 'object') {
+      if (settings.prefix !== undefined && settings.prefix !== null) form.prefix = settings.prefix
+      if (settings.interval_minutes !== undefined && settings.interval_minutes !== null) {
+        form.interval_minutes = Number(settings.interval_minutes)
+      }
+    }
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
 
-function saveSettings() {
+async function saveSettings() {
   if (saving.value) return
   saving.value = true
-  setTimeout(() => {
+  try {
+    await userStore.saveQueueSettings({
+      prefix: form.prefix,
+      interval_minutes: Number(form.interval_minutes) || 15,
+    })
     toast.success('System settings saved')
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
     saving.value = false
-  }, 500)
+  }
 }
+
+onMounted(loadSettings)
 </script>
 
 <style scoped>
-.seg { display: inline-flex; background: var(--gray-100); border-radius: var(--radius-sm); padding: 4px; gap: 4px; flex-wrap: wrap; }
-.seg-btn {
-  border: none; background: transparent; padding: 0.45rem 0.9rem; border-radius: 8px;
-  font-weight: 600; font-size: 13.5px; color: var(--text-muted); cursor: pointer; transition: all var(--transition);
-}
-.seg-btn:hover { color: var(--text-strong); }
-.seg-btn.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-xs); }
-
 .toggle-row {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   padding: 0.85rem 0; border-bottom: 1px solid var(--border);

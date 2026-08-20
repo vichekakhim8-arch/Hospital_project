@@ -1,14 +1,15 @@
 <template>
   <div class="page">
-    <PageHeader title="Pharmacy Reports" subtitle="Stock movement, dispensing trends and pharmacy performance.">
+    <PageHeader title="Pharmacy Reports" subtitle="Dispensing trends and pharmacy sales performance.">
       <template #actions>
-        <button class="btn btn-outline" type="button" @click="onPeriod">
-          <i class="bi bi-calendar3" aria-hidden="true"></i>
-          This Month
-        </button>
-        <button class="btn btn-primary" type="button" @click="handleExport">
-          <i class="bi bi-download" aria-hidden="true"></i>
-          Export
+        <select class="form-select" style="width:auto" v-model="range" aria-label="Report period" @change="loadData">
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option>
+        </select>
+        <button class="btn btn-outline" type="button" @click="loadData">
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+          Refresh
         </button>
       </template>
     </PageHeader>
@@ -18,12 +19,12 @@
     <div class="split-2">
       <div class="card card-pad">
         <div class="card-head compact">
-          <h3>Medication Dispense</h3>
-          <span class="badge badge-success"><i class="bi bi-arrow-up" aria-hidden="true"></i> +16.1%</span>
+          <h3>Daily Sales</h3>
+          <span class="badge badge-success"><i class="bi bi-cash" aria-hidden="true"></i> {{ sales.length }} sales</span>
         </div>
         <div class="bar-chart">
           <div v-for="(bar, index) in chartData" :key="index" class="bar-wrapper">
-            <div class="bar" :style="{ height: bar + '%' }"></div>
+            <div class="bar" :style="{ height: barHeight(bar) + '%' }"></div>
             <span class="bar-label">{{ labels[index] }}</span>
           </div>
         </div>
@@ -31,15 +32,16 @@
 
       <div class="card card-pad">
         <div class="card-head compact">
-          <h3>Stock Status</h3>
-          <span class="badge badge-success">Healthy</span>
+          <h3>Top Dispensed Medicines</h3>
+          <span class="badge badge-success">By quantity</span>
         </div>
         <div class="list">
-          <div class="list-row" v-for="row in stock" :key="row.label">
-            <span>{{ row.label }}</span>
-            <div class="progress"><span :style="{ width: row.value + '%', background: row.color }"></span></div>
-            <strong>{{ row.value }}%</strong>
+          <div class="list-row" v-for="row in topMedicines" :key="row.name">
+            <span>{{ row.name }}</span>
+            <div class="progress"><span :style="{ width: row.pct + '%', background: row.color }"></span></div>
+            <strong>{{ row.qty }}</strong>
           </div>
+          <EmptyState v-if="topMedicines.length === 0" icon="bi bi-prescription2" title="No sales found" message="Sales appear once prescriptions are sold." />
         </div>
       </div>
     </div>
@@ -47,54 +49,99 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
+import { reportService } from '../../services/reportService'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatCurrency } from '../../utils/formatters.js'
 
 const toast = useToast()
 
-const stats = ref([
-  { label: 'Dispensed', value: '3,420', color: 'var(--primary)', icon: 'bi bi-prescription2' },
-  { label: 'Inventory Value', value: '$84.6K', color: 'var(--success)', icon: 'bi bi-box-seam' },
-  { label: 'Low Stock', value: '18', color: 'var(--warning)', icon: 'bi bi-exclamation-circle' },
-  { label: 'Returns', value: '6.8%', color: 'var(--purple)', icon: 'bi bi-arrow-counterclockwise' },
-])
+const range = ref('30')
+const report = ref(null)
 
-const metricCards = computed(() =>
-  stats.value.map((item) => ({
-    id: item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-    label: item.label,
-    value: item.value,
-    icon: item.icon,
-    color: item.color,
-  }))
-)
+const sales = computed(() => report.value?.sales || [])
 
-const labels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug']
-const chartData = [42, 55, 58, 62, 72, 74, 86, 94]
+const metricCards = computed(() => {
+  const r = report.value || {}
+  const itemsSold = sales.value.reduce((sum, s) => sum + (s.items || []).reduce((a, i) => a + Number(i.quantity || 0), 0), 0)
+  const avg = r.total_sales ? Math.round((r.total_revenue || 0) / r.total_sales) : 0
+  return [
+    { id: 'total-sales', label: 'Total Sales', value: String(r.total_sales ?? 0), color: 'var(--primary)', icon: 'bi bi-prescription2' },
+    { id: 'revenue', label: 'Sales Revenue', value: formatCurrency(r.total_revenue ?? 0), color: 'var(--success)', icon: 'bi bi-cash-stack' },
+    { id: 'items-sold', label: 'Items Sold', value: String(itemsSold), color: 'var(--warning)', icon: 'bi bi-box-seam' },
+    { id: 'avg-sale', label: 'Avg. Sale', value: formatCurrency(avg), color: 'var(--purple)', icon: 'bi bi-receipt' },
+  ]
+})
 
-const stock = ref([
-  { label: 'Critical', value: 18, color: 'var(--danger)' },
-  { label: 'Low', value: 34, color: 'var(--warning)' },
-  { label: 'Adequate', value: 72, color: 'var(--success)' },
-  { label: 'Optimal', value: 89, color: 'var(--primary)' },
-])
+const daily = computed(() => {
+  const map = {}
+  sales.value.forEach((s) => {
+    const day = String(s.created_at || '').slice(0, 10)
+    if (!day) return
+    if (!map[day]) map[day] = { date: day, total: 0, count: 0 }
+    map[day].total += Number(s.total || 0)
+    map[day].count += 1
+  })
+  return Object.values(map)
+    .sort((a, b) => (a.date < b.date ? -1 : 1))
+    .slice(-7)
+})
 
-const handleExport = () => {
-  toast.info('Pharmacy report export is being prepared…')
+const labels = computed(() => daily.value.map((d) => d.date.slice(5)))
+const chartData = computed(() => daily.value)
+
+function barHeight(d) {
+  const max = Math.max(1, ...chartData.value.map((x) => x.total))
+  return Math.round((d.total / max) * 100)
 }
 
-const onPeriod = () => {
-  toast.info('Showing this month\u2019s report')
+const topMedicines = computed(() => {
+  const counts = {}
+  sales.value.forEach((s) => {
+    ;(s.items || []).forEach((i) => {
+      const name = i.medicine?.name || 'Medicine'
+      counts[name] = (counts[name] || 0) + Number(i.quantity || 0)
+    })
+  })
+  const rows = Object.entries(counts)
+    .map(([name, qty]) => ({ name, qty }))
+    .sort((a, b) => b.qty - a.qty)
+    .slice(0, 4)
+  const max = Math.max(1, ...rows.map((r) => r.qty))
+  const colors = ['var(--primary)', 'var(--success)', 'var(--warning)', 'var(--purple)']
+  return rows.map((r, i) => ({ ...r, pct: Math.round((r.qty / max) * 100), color: colors[i] }))
+})
+
+function datesFor(rangeDays) {
+  const to = new Date()
+  const from = new Date()
+  from.setDate(from.getDate() - Number(rangeDays))
+  return {
+    from: from.toISOString().slice(0, 10),
+    to: to.toISOString().slice(0, 10),
+  }
 }
+
+async function loadData() {
+  try {
+    const res = await reportService.getSalesReport(datesFor(range.value))
+    report.value = res?.data ?? res ?? null
+  } catch (e) {
+    toast.error(e.message)
+  }
+}
+
+onMounted(loadData)
 </script>
 
 <style scoped>
 .bar-chart {
   height: 190px;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   align-items: end;
   gap: 0.75rem;
   padding: 1rem 0.25rem 0;

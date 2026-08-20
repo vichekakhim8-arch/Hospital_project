@@ -1,180 +1,159 @@
 <template>
   <div class="page">
-    <PageHeader title="Prescriptions" subtitle="Review and dispense doctor-issued prescriptions.">
-      <template #actions>
-        <button class="btn btn-primary" type="button" @click="dispenseAll"><i class="bi bi-check2-all" aria-hidden="true"></i> Dispense pending</button>
-      </template>
-    </PageHeader>
-
-    <div class="tabs">
-      <button v-for="t in tabs" :key="t.key" class="tab" :class="{active: tab===t.key}" @click="tab=t.key" type="button">
-        <i :class="t.icon" aria-hidden="true"></i> {{ t.label }} <span class="tab-count">{{ count(t.key) }}</span>
-      </button>
-    </div>
+    <PageHeader title="Prescriptions" subtitle="Review and dispense doctor-issued prescriptions." />
 
     <DraggableStatGrid :cards="metricCards" storage-key="pharmacy-prescriptions-card-order" />
 
     <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search patient, doctor or RX #…" label="Search prescriptions" />
-      <DateFilter v-model="dateFilter" />
+      <SearchInput v-model="search" placeholder="Search patient or doctor…" label="Search prescriptions" @update:model-value="onFilterChange" />
+      <select class="form-select" v-model="statusFilter" aria-label="Filter by status" @change="onFilterChange">
+        <option value="">All statuses</option>
+        <option value="active">Active</option>
+        <option value="completed">Completed</option>
+        <option value="cancelled">Cancelled</option>
+      </select>
       <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
         <i class="bi bi-x-circle" aria-hidden="true"></i>
         Clear Filters
       </button>
     </div>
 
-    <div class="card">
-      <div class="table-wrap">
-        <table class="data-table responsive">
-          <thead><tr><th>RX #</th><th>Patient</th><th>Doctor</th><th class="text-right">Items</th><th class="text-right">Total</th><th>Date</th><th>Status</th><th class="text-right">Actions</th></tr></thead>
-          <tbody>
-            <tr v-for="rx in paged" :key="rx.id">
-              <td data-label="RX #"><span class="strong">{{ rx.id }}</span></td>
-              <td data-label="Patient">{{ rx.patient }}</td>
-              <td data-label="Doctor"><span class="muted">{{ rx.doctor }}</span></td>
-              <td data-label="Items" class="text-right">{{ rx.items }}</td>
-              <td data-label="Total" class="text-right strong">{{ currency(rx.total) }}</td>
-              <td data-label="Date"><span class="muted">{{ rx.date }}</span></td>
-              <td data-label="Status"><span class="badge" :class="statusBadge(rx.status)">{{ rx.status }}</span></td>
-              <td data-label="Actions">
-                <div class="row-actions justify-end">
-                  <IconButton icon="bi bi-eye" label="View prescription" @click="view(rx)" />
-                  <button v-if="rx.status==='pending'" class="btn btn-primary btn-sm" type="button" @click="dispense(rx)"><i class="bi bi-check2" aria-hidden="true"></i> Dispense</button>
-                  <IconButton v-if="rx.status==='pending'" icon="bi bi-x-lg" label="Cancel prescription" @click="cancel(rx)" />
-                </div>
-              </td>
-            </tr>
-            <tr v-if="!paged.length"><td colspan="8"><EmptyState icon="bi bi-prescription2" title="No prescriptions found" message="Try adjusting your search or filters." /></td></tr>
-          </tbody>
-        </table>
+    <LoadingState v-if="store.loading" text="Loading prescriptions…" />
+
+    <template v-else>
+      <div class="rx-grid">
+        <div v-for="rx in store.prescriptions" :key="rx.id" class="rx-card card card-hover">
+          <div class="rx-top">
+            <div class="rx-head">
+              <span class="rx-id">RX #{{ rx.id }}</span>
+              <StatusBadge :status="rx.status" />
+            </div>
+            <div class="rx-meta">
+              <div class="rx-person"><i class="bi bi-person" aria-hidden="true"></i><span>Patient</span><strong>{{ rx.patient?.name || '—' }}</strong></div>
+              <div class="rx-person"><i class="bi bi-person-badge" aria-hidden="true"></i><span>Doctor</span><strong>{{ rx.doctor?.name || '—' }}</strong></div>
+              <div class="rx-person"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Date</span><strong>{{ formatDate(rx.prescription_date) }}</strong></div>
+              <div class="rx-person"><i class="bi bi-capsule" aria-hidden="true"></i><span>Items</span><strong>{{ rx.items?.length || 0 }}</strong></div>
+            </div>
+            <p v-if="rx.notes" class="rx-notes"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ rx.notes }}</p>
+            <button class="btn btn-ghost btn-sm btn-block" type="button" @click="toggle(rx.id)">
+              <i class="bi" :class="expanded.has(rx.id) ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
+              {{ expanded.has(rx.id) ? 'Hide items' : 'View items' }}
+            </button>
+            <div v-if="expanded.has(rx.id)" class="rx-items">
+              <div v-for="item in rx.items" :key="item.id" class="rx-item">
+                <div class="rx-item-name">{{ item.medicine_name }}</div>
+                <div class="rx-item-detail"><span>{{ item.dosage }}</span><span>{{ item.frequency }}</span><span class="badge badge-primary">{{ item.quantity }} qty</span></div>
+              </div>
+              <EmptyState v-if="!rx.items?.length" icon="bi bi-capsule" title="No items" message="This prescription has no items." />
+            </div>
+          </div>
+        </div>
+        <div v-if="!store.prescriptions.length" class="rx-card card"><EmptyState icon="bi bi-prescription2" title="No prescriptions found" message="Try adjusting your search or filters." /></div>
       </div>
 
-      <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
-        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} prescriptions</span>
-        <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
+      <div class="card-pad flex items-center table-footer">
+        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ store.pagination.total }} prescriptions</span>
+        <AppPagination :current-page="store.pagination.current_page" :total-pages="store.pagination.last_page" @change="changePage" />
       </div>
-    </div>
-
-    <AppModal v-model="showView" :title="active?.id || 'Prescription'">
-      <div v-if="active" class="rx-detail">
-        <div class="rx-row"><span>Patient</span><strong>{{ active.patient }}</strong></div>
-        <div class="rx-row"><span>Doctor</span><strong>{{ active.doctor }}</strong></div>
-        <div class="rx-row"><span>Date</span><strong>{{ active.date }}</strong></div>
-        <div class="rx-row"><span>Items</span><strong>{{ active.items }}</strong></div>
-        <div class="rx-row"><span>Total</span><strong>{{ currency(active.total) }}</strong></div>
-        <div class="rx-row"><span>Status</span><span class="badge" :class="statusBadge(active.status)">{{ active.status }}</span></div>
-      </div>
-      <template #footer>
-        <button type="button" class="btn btn-ghost" @click="showView=false">Close</button>
-        <button v-if="active && active.status==='pending'" type="button" class="btn btn-primary" @click="dispense(active); showView=false"><i class="bi bi-check2" aria-hidden="true"></i> Dispense</button>
-      </template>
-    </AppModal>
-
-    <ConfirmDialog
-      v-model="showConfirm"
-      title="Dispense all pending?"
-      :message="`This will mark all ${confirmPending} pending prescriptions as dispensed.`"
-      confirm-text="Dispense All"
-      @confirm="confirmDispenseAll"
-    />
+    </template>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
-import AppModal from '../../components/common/AppModal.vue'
-import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
-import IconButton from '../../components/common/IconButton.vue'
-import EmptyState from '../../components/common/EmptyState.vue'
-import AppPagination from '../../components/common/AppPagination.vue'
-import SearchInput from '../../components/common/SearchInput.vue'
-import DateFilter from '../../components/common/DateFilter.vue'
-import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import PageHeader from '../../components/common/PageHeader.vue'
-import { pharmacy, currency } from './data.js'
-import { toDateKey } from '../../utils/formatters.js'
+import SearchInput from '../../components/common/SearchInput.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import AppPagination from '../../components/common/AppPagination.vue'
+import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
+import { useMedicalStore } from '../../stores/medicalStore'
+import { formatDate } from '../../utils/formatters'
 
 const toast = useToast()
-
-const tab = ref('all')
-const tabs = [
-  { key: 'all', label: 'All', icon: 'bi-collection' },
-  { key: 'pending', label: 'Pending', icon: 'bi-hourglass-split' },
-  { key: 'dispensed', label: 'Dispensed', icon: 'bi-check2-circle' },
-  { key: 'cancelled', label: 'Cancelled', icon: 'bi-x-circle' },
-]
-const showView = ref(false)
-const active = ref(null)
-const showConfirm = ref(false)
-const confirmPending = ref(0)
+const store = useMedicalStore()
 
 const search = ref('')
-const dateFilter = ref('')
-const currentPage = ref(1)
-const perPage = 8
+const statusFilter = ref('')
+const expanded = ref(new Set())
 
-const count = (k) => (k === 'all' ? pharmacy.prescriptions.length : pharmacy.prescriptions.filter((p) => p.status === k).length)
-const filtered = computed(() => {
-  let list = tab.value === 'all' ? pharmacy.prescriptions : pharmacy.prescriptions.filter((p) => p.status === tab.value)
-  const q = search.value.trim().toLowerCase()
-  if (q) list = list.filter((p) => (p.id + ' ' + p.patient + ' ' + p.doctor).toLowerCase().includes(q))
-  if (dateFilter.value) list = list.filter((p) => toDateKey(p.date) === dateFilter.value)
-  return list
-})
-const totalDispensed = computed(() => pharmacy.prescriptions.filter((p) => p.status === 'dispensed').reduce((s, p) => s + p.total, 0))
+const countByStatus = (s) => store.prescriptions.filter((p) => p.status === s).length
 
 const metricCards = computed(() => [
-  { id: 'pending', label: 'Pending', value: count('pending'), icon: 'bi bi-hourglass-split', color: 'var(--warning)' },
-  { id: 'dispensed', label: 'Dispensed', value: count('dispensed'), icon: 'bi bi-check2-circle', color: 'var(--success)' },
-  { id: 'cancelled', label: 'Cancelled', value: count('cancelled'), icon: 'bi bi-x-circle', color: 'var(--danger)' },
-  { id: 'dispensed-value', label: 'Dispensed value', value: currency(totalDispensed.value), icon: 'bi bi-cash-coin', color: 'var(--purple)' },
+  { id: 'active', label: 'Active', value: countByStatus('active'), icon: 'bi bi-hourglass-split', color: 'var(--warning)' },
+  { id: 'completed', label: 'Completed', value: countByStatus('completed'), icon: 'bi bi-check2-circle', color: 'var(--success)' },
+  { id: 'cancelled', label: 'Cancelled', value: countByStatus('cancelled'), icon: 'bi bi-x-circle', color: 'var(--danger)' },
+  { id: 'total', label: 'Total', value: store.pagination.total, icon: 'bi bi-prescription2', color: 'var(--purple)' },
 ])
 
-const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
-const start = computed(() => (currentPage.value - 1) * perPage + 1)
-const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
-const paged = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
+const start = computed(() => (store.pagination.total ? (store.pagination.current_page - 1) * store.pagination.per_page + 1 : 0))
+const end = computed(() => Math.min(store.pagination.current_page * store.pagination.per_page, store.pagination.total))
+const hasActiveFilters = computed(() => Boolean(search.value || statusFilter.value))
 
-const hasActiveFilters = computed(() => Boolean(search.value || dateFilter.value))
-const resetFilters = () => {
-  search.value = ''
-  dateFilter.value = ''
-  currentPage.value = 1
+const toggle = (id) => {
+  const next = new Set(expanded.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expanded.value = next
 }
 
-const statusBadge = (s) => ({ pending: 'badge-warning', dispensed: 'badge-success', cancelled: 'badge-danger' }[s] || 'badge-muted')
+function onFilterChange() {
+  fetchList(1)
+}
 
-function view(rx) { active.value = rx; showView.value = true }
-function dispense(rx) { rx.status = 'dispensed'; toast.success(`Prescription ${rx.id} dispensed`) }
-function cancel(rx) { rx.status = 'cancelled'; toast.info(`Prescription ${rx.id} cancelled`) }
-function dispenseAll() {
-  const pending = pharmacy.prescriptions.filter((p) => p.status === 'pending')
-  if (!pending.length) {
-    toast.info('No pending prescriptions to dispense')
-    return
+function changePage(page) {
+  fetchList(page)
+}
+
+async function fetchList(page = 1) {
+  try {
+    await store.fetchPrescriptions({
+      search: search.value || undefined,
+      status: statusFilter.value || undefined,
+      page,
+    })
+  } catch (error) {
+    toast.error(error.message)
   }
-  confirmPending.value = pending.length
-  showConfirm.value = true
 }
-function confirmDispenseAll() {
-  pharmacy.prescriptions.forEach((p) => { if (p.status === 'pending') p.status = 'dispensed' })
-  toast.success(`Dispensed ${confirmPending.value} pending prescriptions`)
-  showConfirm.value = false
+
+function resetFilters() {
+  search.value = ''
+  statusFilter.value = ''
+  fetchList(1)
 }
+
+onMounted(async () => {
+  try {
+    await fetchList(1)
+  } catch (error) {
+    toast.error(error.message)
+  }
+})
 </script>
 
 <style scoped>
-.justify-end {
-  justify-content: flex-end;
+.rx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1rem;
 }
-.tab-count { background: var(--gray-100); color: var(--text-muted); font-size: 11px; padding: 0.1rem 0.45rem; border-radius: 50px; margin-left: 0.2rem; }
-.table-footer {
-  border-top: 1px solid var(--border);
-  padding-top: 0.85rem;
-  padding-bottom: 0.85rem;
-}
-.rx-row { display: flex; justify-content: space-between; padding: 0.55rem 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
-.rx-row:last-child { border-bottom: none; }
-.rx-row span { color: var(--text-muted); }
+.rx-card { padding: 1.1rem 1.25rem; }
+.rx-top { display: flex; flex-direction: column; gap: 0.6rem; }
+.rx-head { display: flex; align-items: center; justify-content: space-between; }
+.rx-id { font-weight: 800; color: var(--text-strong); font-size: 14px; }
+.rx-meta { display: flex; flex-direction: column; gap: 0.3rem; }
+.rx-person { display: grid; grid-template-columns: 20px 70px 1fr; align-items: center; gap: 0.4rem; font-size: 13px; }
+.rx-person i { color: var(--gray-400); }
+.rx-person span { color: var(--text-muted); font-size: 12px; }
+.rx-person strong { color: var(--text-strong); }
+.rx-notes { font-size: 12.5px; color: var(--text-muted); background: var(--surface-2); padding: 0.5rem 0.65rem; border-radius: 8px; margin: 0; }
+.rx-items { border-top: 1px dashed var(--border); padding-top: 0.7rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.rx-item { padding: 0.55rem 0.65rem; background: var(--surface-2); border-radius: 8px; }
+.rx-item-name { font-weight: 600; font-size: 13px; margin-bottom: 0.25rem; }
+.rx-item-detail { display: flex; align-items: center; gap: 0.5rem; font-size: 12px; color: var(--text-muted); flex-wrap: wrap; }
+.btn-block { width: 100%; }
+.table-footer { border-top: 1px solid var(--border); padding-top: 0.85rem; padding-bottom: 0.85rem; }
 </style>

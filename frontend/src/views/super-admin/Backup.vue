@@ -1,172 +1,97 @@
 <template>
   <div class="page">
-    <PageHeader title="Backup & Restore" subtitle="Manage platform data backups and disaster recovery.">
-      <template #actions>
-        <button class="btn btn-primary" type="button" @click="createBackup" :disabled="creating">
-          <span v-if="creating" class="btn-spinner" aria-hidden="true"></span>
-          <i v-else class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
-          Create Backup
-        </button>
-      </template>
-    </PageHeader>
+    <PageHeader title="Backup & Restore" subtitle="Data backups and disaster recovery." />
 
-    <DraggableStatGrid :cards="metricCards" storage-key="super-admin-backup-card-order" />
-
-    <div class="card card-pad mb-3">
+    <div class="card card-pad">
       <div class="card-head">
-        <div><h3>Schedule</h3><span class="sub">Backup frequency and retention</span></div>
-      </div>
-      <div class="grid grid-2">
-        <div class="form-group">
-          <label class="form-label" for="b-freq">Frequency</label>
-          <select id="b-freq" class="form-control form-select" v-model="schedule.frequency"><option>Hourly</option><option>Daily</option><option>Weekly</option></select>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="b-retention">Retention</label>
-          <select id="b-retention" class="form-control form-select" v-model="schedule.retention"><option>7 days</option><option>30 days</option><option>90 days</option></select>
+        <div>
+          <h3>Database Backup</h3>
+          <span class="sub">Backups are managed manually via phpMyAdmin</span>
         </div>
       </div>
-      <label class="toggle-row">
-        <div><div class="strong">Automatic Backups</div><div class="muted toggle-desc">Run scheduled backups automatically</div></div>
-        <label class="switch"><input type="checkbox" v-model="autoBackup" aria-label="Automatic Backups" /><span class="slider"></span></label>
-      </label>
-      <label class="toggle-row">
-        <div><div class="strong">Offsite Replication</div><div class="muted toggle-desc">Mirror backups to a secondary region</div></div>
-        <label class="switch"><input type="checkbox" v-model="offsite" aria-label="Offsite Replication" /><span class="slider"></span></label>
-      </label>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <div><h3>Backup History</h3><span class="sub">Most recent first</span></div>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table responsive">
-          <thead><tr><th>ID</th><th>Created</th><th>Size</th><th>Type</th><th>Status</th><th class="text-right">Actions</th></tr></thead>
-          <tbody>
-            <tr v-for="b in backups" :key="b.id">
-              <td data-label="ID"><span class="muted">#{{ b.id }}</span></td>
-              <td data-label="Created">{{ b.created }}</td>
-              <td data-label="Size">{{ b.size }}</td>
-              <td data-label="Type"><span class="badge" :class="b.type === 'Full' ? 'badge-primary' : 'badge-muted'">{{ b.type }}</span></td>
-              <td data-label="Status"><span class="badge" :class="b.status === 'Complete' ? 'badge-success' : 'badge-warning'">{{ b.status }}</span></td>
-              <td data-label="Actions">
-                <div class="row-actions justify-end">
-                  <IconButton icon="bi bi-arrow-counterclockwise" label="Restore backup" @click="openRestore(b)" />
-                  <IconButton icon="bi bi-download" label="Download backup" @click="downloadBackup(b)" />
-                  <IconButton icon="bi bi-trash" label="Delete backup" tone="danger" @click="openDelete(b)" />
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="backup-note">
+        <i class="bi bi-database-check" aria-hidden="true"></i>
+        <div>
+          <p>
+            This platform stores all of its data in the MySQL database
+            <code>{{ dbName }}</code>. The recommended way to create a backup is to
+            export the database from phpMyAdmin:
+          </p>
+          <ol class="steps">
+            <li>Open <a href="http://localhost/phpmyadmin" target="_blank" rel="noopener">phpMyAdmin</a> in your browser (via XAMPP).</li>
+            <li>Select the <code>{{ dbName }}</code> database from the left-hand panel.</li>
+            <li>Open the <strong>Export</strong> tab.</li>
+            <li>Choose <strong>Quick</strong> method and <strong>SQL</strong> format.</li>
+            <li>Click <strong>Go</strong> to download the <code>.sql</code> file.</li>
+          </ol>
+          <p class="muted">To restore, select the database, open the <strong>Import</strong> tab, choose your <code>.sql</code> file and click <strong>Go</strong>.</p>
+        </div>
       </div>
     </div>
 
-    <ConfirmDialog
-      v-model="showRestore"
-      title="Restore backup?"
-      :message="`Restoring backup #${restoreTarget?.id || ''} will replace current platform data. This action cannot be undone.`"
-      confirm-text="Restore"
-      tone="warning"
-      icon="bi bi-arrow-counterclockwise"
-      @confirm="confirmRestore"
-    />
-
-    <ConfirmDialog
-      v-model="showDelete"
-      title="Delete backup?"
-      :message="`This will permanently delete backup #${deleteTarget?.id || ''} created ${deleteTarget?.created || ''}. This action cannot be undone.`"
-      confirm-text="Delete"
-      @confirm="confirmDelete"
-    />
+    <div class="card card-pad mt-3">
+      <div class="card-head">
+        <div>
+          <h3>Best Practices</h3>
+          <span class="sub">Keep your data safe</span>
+        </div>
+      </div>
+      <div class="grid grid-3">
+        <div class="health-item"><i class="bi bi-calendar-check" style="color:var(--success)" aria-hidden="true"></i><div><div class="strong">Weekly Backups</div><div class="muted">Export the database at least once a week</div></div></div>
+        <div class="health-item"><i class="bi bi-folder2" style="color:var(--primary)" aria-hidden="true"></i><div><div class="strong">Keep Copies</div><div class="muted">Store backups in a separate location</div></div></div>
+        <div class="health-item"><i class="bi bi-shield-check" style="color:var(--warning)" aria-hidden="true"></i><div><div class="strong">Test Restores</div><div class="muted">Verify a backup by restoring it on a test copy</div></div></div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
-import { useToast } from 'vue-toastification'
 import PageHeader from '../../components/common/PageHeader.vue'
-import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
-import IconButton from '../../components/common/IconButton.vue'
-import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 
-const toast = useToast()
-
-const creating = ref(false)
-const showRestore = ref(false)
-const showDelete = ref(false)
-const restoreTarget = ref(null)
-const deleteTarget = ref(null)
-
-const schedule = reactive({ frequency: 'Daily', retention: '30 days' })
-const autoBackup = ref(true)
-const offsite = ref(true)
-
-const backups = ref([
-  { id: 1024, created: 'Aug 18 06:00', size: '78 GB', type: 'Full', status: 'Complete' },
-  { id: 1023, created: 'Aug 17 06:00', size: '74 GB', type: 'Full', status: 'Complete' },
-  { id: 1022, created: 'Aug 16 06:00', size: '12 GB', type: 'Incremental', status: 'Complete' },
-  { id: 1021, created: 'Aug 15 06:00', size: '71 GB', type: 'Full', status: 'Complete' },
-  { id: 1020, created: 'Aug 14 06:00', size: '9 GB', type: 'Incremental', status: 'Complete' },
-])
-
-const metricCards = computed(() => [
-  { id: 'backups', label: 'Backups', value: backups.value.length, icon: 'bi bi-check2-circle', color: 'var(--success)' },
-  { id: 'stored', label: 'Stored', value: '1.8 TB', icon: 'bi bi-hdd', color: 'var(--primary)' },
-  { id: 'last-run', label: 'Last Run', value: '6h', icon: 'bi bi-clock-history', color: 'var(--warning)' },
-])
-
-function createBackup() {
-  if (creating.value) return
-  creating.value = true
-  setTimeout(() => {
-    const id = Math.max(0, ...backups.value.map((x) => x.id)) + 1
-    backups.value.unshift({ id, created: 'Just now', size: '~75 GB', type: 'Full', status: 'Complete' })
-    toast.success('Backup created successfully')
-    creating.value = false
-  }, 700)
-}
-
-function openRestore(b) {
-  restoreTarget.value = b
-  showRestore.value = true
-}
-
-function confirmRestore() {
-  toast.success(`Backup #${restoreTarget.value.id} restored`)
-  showRestore.value = false
-  restoreTarget.value = null
-}
-
-function downloadBackup(b) {
-  toast.info(`Downloading backup #${b.id}…`)
-}
-
-function openDelete(b) {
-  deleteTarget.value = b
-  showDelete.value = true
-}
-
-function confirmDelete() {
-  backups.value = backups.value.filter((x) => x.id !== deleteTarget.value.id)
-  toast.success(`Backup #${deleteTarget.value.id} deleted`)
-  showDelete.value = false
-  deleteTarget.value = null
-}
+const dbName = 'hospital_db'
 </script>
 
 <style scoped>
-.justify-end {
-  justify-content: flex-end;
+.backup-note {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 1.25rem 0 0.25rem;
 }
-
-.mb-3 { margin-bottom: 1rem; }
-
-.toggle-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: 0.85rem 0; border-bottom: 1px solid var(--border);
+.backup-note > i {
+  font-size: 1.6rem;
+  color: var(--success);
+  margin-top: 2px;
 }
-.toggle-row:last-of-type { border-bottom: none; }
-.toggle-desc { font-size: 13px; }
+.backup-note p {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  margin: 0 0 0.6rem;
+}
+.steps {
+  padding-left: 1.2rem;
+  margin: 0 0 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+code {
+  background: var(--gray-100);
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-strong);
+}
+.health-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+}
+.health-item i { font-size: 1.3rem; }
+.health-item .muted { font-size: 12.5px; }
 </style>

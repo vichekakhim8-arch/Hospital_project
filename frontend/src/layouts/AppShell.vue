@@ -206,6 +206,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore, normalizeRole } from '../stores/authStore'
 import { useNotificationStore } from '../stores/notificationStore'
+import { formatDateTime } from '../utils/formatters'
 
 const router = useRouter()
 const route = useRoute()
@@ -228,7 +229,14 @@ const messages = ref([
 ])
 
 const user = computed(() => auth.user || { name: 'User', role: '—' })
-const notifications = computed(() => notifStore.items)
+const notifications = computed(() =>
+  notifStore.notifications.map((n) => ({
+    id: n.id,
+    title: n.title,
+    time: formatDateTime(n.created_at),
+    read: !!n.read_at,
+  }))
+)
 const unreadCount = computed(() => notifStore.unreadCount)
 
 // ── Navigation (role-aware) ──
@@ -470,10 +478,12 @@ const toggleMessages = () => {
   isNotificationsOpen.value = false
 }
 
-const markAllRead = () => notifStore.markAllRead()
+const markAllRead = async () => {
+  await notifStore.markAllAsRead()
+}
 const openNotification = (n) => {
   if (!n.read) {
-    notifStore.items = notifStore.items.map((i) => (i.id === n.id ? { ...i, read: true } : i))
+    notifStore.markAsRead(n.id)
   }
   isNotificationsOpen.value = false
   goNotifications()
@@ -529,6 +539,7 @@ const onKeydown = (e) => {
 onMounted(() => {
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKeydown)
+  notifStore.fetchNotifications({ per_page: 8 }).catch(() => {})
 })
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick)

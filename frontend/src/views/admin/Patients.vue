@@ -19,15 +19,16 @@
     <!-- Toolbar -->
     <div class="toolbar">
       <SearchInput v-model="search" placeholder="Search by name, ID or phone…" label="Search patients" />
-      <select class="form-select" v-model="filterStatus" aria-label="Filter by status" @change="currentPage = 1">
+      <select class="form-select" v-model="filterStatus" aria-label="Filter by status" @change="onFilterChange">
         <option value="">All Status</option>
         <option v-for="s in statusOptions" :key="s" :value="s">{{ s }}</option>
       </select>
-      <select class="form-select" v-model="filterDept" aria-label="Filter by department" @change="currentPage = 1">
-        <option value="">All Departments</option>
-        <option v-for="d in departments" :key="d" :value="d">{{ d }}</option>
+      <select class="form-select" v-model="filterGender" aria-label="Filter by gender" @change="onFilterChange">
+        <option value="">All Genders</option>
+        <option value="male">Male</option>
+        <option value="female">Female</option>
+        <option value="other">Other</option>
       </select>
-      <DateFilter v-model="dateFilter" />
       <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
         <i class="bi bi-x-circle" aria-hidden="true"></i>
         Clear Filters
@@ -38,7 +39,7 @@
     <!-- Table / Card list -->
     <div class="card view-fade">
       <template v-if="view === 'table'">
-        <LoadingState v-if="loading" text="Loading patients…" :rows="4" />
+        <LoadingState v-if="patientStore.loading" text="Loading patients…" :rows="4" />
         <div v-else class="table-wrap">
           <table class="data-table responsive">
             <thead>
@@ -46,30 +47,30 @@
                 <th>Patient</th>
                 <th>ID</th>
                 <th>Age / Gender</th>
-                <th>Department</th>
+                <th>Blood</th>
                 <th>Contact</th>
                 <th>Status</th>
-                <th>Last Visit</th>
+                <th>Registered</th>
                 <th class="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="p in pagedPatients" :key="p.id">
+              <tr v-for="p in patientStore.list" :key="p.id">
                 <td data-label="Patient">
                   <div class="cell-user">
-                    <div class="avatar">{{ initials(p.name) }}</div>
+                    <div class="avatar">{{ getInitials(p.name) }}</div>
                     <div>
                       <div class="name">{{ p.name }}</div>
-                      <div class="meta">{{ p.blood }} &middot; {{ p.condition }}</div>
+                      <div class="meta">{{ p.blood_type || '—' }}</div>
                     </div>
                   </div>
                 </td>
-                <td data-label="ID"><span class="muted">#{{ p.id }}</span></td>
-                <td data-label="Age / Gender">{{ p.age }} &middot; {{ p.gender }}</td>
-                <td data-label="Department">{{ p.department }}</td>
-                <td data-label="Contact"><span class="muted">{{ p.phone }}</span></td>
+                <td data-label="ID"><span class="muted">#{{ p.patient_number || p.id }}</span></td>
+                <td data-label="Age / Gender">{{ patientAge(p) }} &middot; {{ p.gender || '—' }}</td>
+                <td data-label="Blood"><span class="muted">{{ p.blood_type || '—' }}</span></td>
+                <td data-label="Contact"><span class="muted">{{ p.phone || '—' }}</span></td>
                 <td data-label="Status"><StatusBadge :status="p.status" /></td>
-                <td data-label="Last Visit"><span class="muted">{{ p.lastVisit }}</span></td>
+                <td data-label="Registered"><span class="muted">{{ formatDate(p.created_at) }}</span></td>
                 <td data-label="Actions">
                   <div class="row-actions justify-end">
                     <IconButton icon="bi bi-eye" label="View patient" @click="openView(p)" />
@@ -78,7 +79,7 @@
                   </div>
                 </td>
               </tr>
-              <tr v-if="pagedPatients.length === 0">
+              <tr v-if="patientStore.list.length === 0">
                 <td colspan="8">
                   <EmptyState icon="bi bi-people" title="No patients found" message="Try adjusting your search or filters.">
                     <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
@@ -93,19 +94,18 @@
       <div v-else class="card-pad">
         <div class="list-grid">
           <DataCard
-            v-for="p in pagedPatients"
+            v-for="p in patientStore.list"
             :key="p.id"
-            :avatar="initials(p.name)"
+            :avatar="getInitials(p.name)"
             :title="p.name"
-            :subtitle="`${p.blood} &middot; ${p.condition}`"
-            :id-tag="`Patient #${p.id}`"
+            :subtitle="p.blood_type || '—'"
+            :id-tag="`Patient #${p.patient_number || p.id}`"
             :status="p.status"
           >
-            <div class="entity-meta"><i class="bi bi-gender-ambiguous" aria-hidden="true"></i><span>{{ p.gender }} &middot; {{ p.age }} yrs</span></div>
-            <div class="entity-meta"><i class="bi bi-telephone" aria-hidden="true"></i><span>{{ p.phone }}</span></div>
-            <div class="entity-meta"><i class="bi bi-droplet-half" aria-hidden="true"></i><span>Blood group</span><strong>{{ p.blood }}</strong></div>
-            <div class="entity-meta"><i class="bi bi-hospital" aria-hidden="true"></i><span>{{ p.department }}</span></div>
-            <div class="entity-meta"><i class="bi bi-clock-history" aria-hidden="true"></i><span>Last visit</span><strong>{{ p.lastVisit }}</strong></div>
+            <div class="entity-meta"><i class="bi bi-gender-ambiguous" aria-hidden="true"></i><span>{{ p.gender || '—' }} &middot; {{ patientAge(p) }} yrs</span></div>
+            <div class="entity-meta"><i class="bi bi-telephone" aria-hidden="true"></i><span>{{ p.phone || '—' }}</span></div>
+            <div class="entity-meta"><i class="bi bi-droplet-half" aria-hidden="true"></i><span>Blood group</span><strong>{{ p.blood_type || '—' }}</strong></div>
+            <div class="entity-meta"><i class="bi bi-clock-history" aria-hidden="true"></i><span>Registered</span><strong>{{ formatDate(p.created_at) }}</strong></div>
             <template #actions>
               <div class="row-actions">
                 <IconButton icon="bi bi-eye" label="View patient" @click="openView(p)" />
@@ -115,15 +115,15 @@
             </template>
           </DataCard>
         </div>
-        <EmptyState v-if="pagedPatients.length === 0" icon="bi bi-people" title="No patients found" message="Try adjusting your search or filters.">
+        <EmptyState v-if="patientStore.list.length === 0" icon="bi bi-people" title="No patients found" message="Try adjusting your search or filters.">
           <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
         </EmptyState>
       </div>
 
       <!-- Pagination -->
-      <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
-        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} patients</span>
-        <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
+      <div v-if="patientStore.pagination.last_page > 1" class="card-pad flex items-center table-footer">
+        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ patientStore.pagination.total }} patients</span>
+        <AppPagination :current-page="patientStore.pagination.current_page" :total-pages="patientStore.pagination.last_page" @change="goPage" />
       </div>
     </div>
 
@@ -144,20 +144,21 @@
 
         <div class="grid grid-3">
           <div class="form-group">
-            <label class="form-label" for="p-age">Age</label>
-            <input id="p-age" class="form-control" type="number" min="0" max="120" v-model.number="form.age" />
+            <label class="form-label" for="p-dob">Date of birth</label>
+            <input id="p-dob" class="form-control" type="date" v-model="form.date_of_birth" />
           </div>
           <div class="form-group">
             <label class="form-label" for="p-gender">Gender</label>
             <select id="p-gender" class="form-control form-select" v-model="form.gender">
-              <option>F</option>
-              <option>M</option>
-              <option>Other</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
             </select>
           </div>
           <div class="form-group">
             <label class="form-label" for="p-blood">Blood type</label>
-            <select id="p-blood" class="form-control form-select" v-model="form.blood">
+            <select id="p-blood" class="form-control form-select" v-model="form.blood_type">
+              <option value="">—</option>
               <option v-for="b in bloodTypes" :key="b" :value="b">{{ b }}</option>
             </select>
           </div>
@@ -165,15 +166,34 @@
 
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="p-condition">Condition / Diagnosis</label>
-            <input id="p-condition" class="form-control" v-model="form.condition" placeholder="e.g. Hypertension" />
+            <label class="form-label" for="p-email">Email</label>
+            <input id="p-email" class="form-control" type="email" v-model="form.email" placeholder="patient@email.com" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="p-dept">Department</label>
-            <select id="p-dept" class="form-control form-select" v-model="form.department">
-              <option v-for="d in departments" :key="d" :value="d">{{ d }}</option>
-            </select>
+            <label class="form-label" for="p-address">Address</label>
+            <input id="p-address" class="form-control" v-model="form.address" placeholder="Street, City" />
           </div>
+        </div>
+
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="p-emergency">Emergency contact</label>
+            <input id="p-emergency" class="form-control" v-model="form.emergency_contact" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="p-insurance">Insurance number</label>
+            <input id="p-insurance" class="form-control" v-model="form.insurance_number" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="p-allergies">Allergies</label>
+          <input id="p-allergies" class="form-control" v-model="form.allergies" placeholder="e.g. Penicillin" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="p-notes">Notes</label>
+          <textarea id="p-notes" class="form-control" rows="2" v-model="form.notes"></textarea>
         </div>
 
         <div class="form-group">
@@ -195,44 +215,44 @@
     </AppModal>
 
     <!-- View modal -->
-    <AppModal v-model="showView" :title="`Patient #${viewing?.id || ''}`" size="lg">
+    <AppModal v-model="showView" :title="`Patient #${viewing?.patient_number || viewing?.id || ''}`" size="lg">
       <div v-if="viewing" class="profile-view">
         <div class="profile-hero">
-          <div class="avatar lg ring">{{ initials(viewing.name) }}</div>
+          <div class="avatar lg ring">{{ getInitials(viewing.name) }}</div>
           <div class="profile-id">
             <div class="profile-name">{{ viewing.name }}</div>
-            <div class="profile-meta">{{ viewing.age }} yrs &middot; {{ viewing.gender }} &middot; {{ viewing.blood }} blood</div>
-            <div class="profile-meta"><i class="bi bi-telephone" aria-hidden="true"></i> {{ viewing.phone }}</div>
+            <div class="profile-meta">{{ patientAge(viewing) }} yrs &middot; {{ viewing.gender || '—' }} &middot; {{ viewing.blood_type || '—' }} blood</div>
+            <div class="profile-meta"><i class="bi bi-telephone" aria-hidden="true"></i> {{ viewing.phone || '—' }}</div>
           </div>
           <StatusBadge :status="viewing.status" />
         </div>
         <div class="divider"></div>
         <div class="profile-grid">
           <div class="profile-field">
-            <span class="profile-label">Medical record #</span>
-            <span class="profile-value">#{{ viewing.id }}</span>
+            <span class="profile-label">Patient number</span>
+            <span class="profile-value">#{{ viewing.patient_number || viewing.id }}</span>
           </div>
           <div class="profile-field">
-            <span class="profile-label">Department</span>
-            <span class="profile-value">{{ viewing.department }}</span>
+            <span class="profile-label">Email</span>
+            <span class="profile-value">{{ viewing.email || '—' }}</span>
           </div>
           <div class="profile-field">
-            <span class="profile-label">Diagnosis</span>
-            <span class="profile-value">{{ viewing.condition }}</span>
+            <span class="profile-label">Address</span>
+            <span class="profile-value">{{ viewing.address || '—' }}</span>
           </div>
           <div class="profile-field">
-            <span class="profile-label">Last visit</span>
-            <span class="profile-value">{{ viewing.lastVisit }}</span>
+            <span class="profile-label">Registered</span>
+            <span class="profile-value">{{ formatDate(viewing.created_at) }}</span>
           </div>
         </div>
         <div class="divider"></div>
         <div class="profile-section">
-          <h4>Medical history</h4>
-          <p class="muted">No chronic conditions on file. Routine check-ups and follow-ups are up to date.</p>
+          <h4>Allergies</h4>
+          <p class="muted">{{ viewing.allergies || 'None reported.' }}</p>
         </div>
         <div class="profile-section">
-          <h4>Allergies</h4>
-          <p class="muted">None reported.</p>
+          <h4>Notes</h4>
+          <p class="muted">{{ viewing.notes || 'No additional notes on file.' }}</p>
         </div>
       </div>
     </AppModal>
@@ -249,8 +269,10 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
+import { usePatientStore } from '../../stores/patientStore'
+import { getInitials, formatDate } from '../../utils/formatters'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
@@ -263,24 +285,19 @@ import AppModal from '../../components/common/AppModal.vue'
 import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import ViewToggle from '../../components/common/ViewToggle.vue'
 import DataCard from '../../components/common/DataCard.vue'
-import DateFilter from '../../components/common/DateFilter.vue'
-import { toDateKey } from '../../utils/formatters.js'
 
 const toast = useToast()
+const patientStore = usePatientStore()
 
-const departments = ['Cardiology', 'Neurology', 'Orthopedics', 'Pediatrics', 'Radiology', 'Oncology']
 const statusOptions = ['Active', 'Admitted', 'Discharged', 'Pending']
 const bloodTypes = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 
 const search = ref('')
 const filterStatus = ref('')
-const filterDept = ref('')
-const dateFilter = ref('')
+const filterGender = ref('')
 const currentPage = ref(1)
-const perPage = 8
 const view = ref('table')
 
-const loading = ref(false)
 const saving = ref(false)
 const showForm = ref(false)
 const showView = ref(false)
@@ -290,33 +307,27 @@ const viewing = ref(null)
 const deleteTarget = ref(null)
 const errors = ref({})
 
-const patients = ref([
-  { id: 10241, name: 'Sarah Johnson', age: 34, gender: 'F', blood: 'O+', condition: 'Hypertension', department: 'Cardiology', phone: '+1 555 0142', status: 'Active', lastVisit: '2 days ago' },
-  { id: 10242, name: 'Michael Chen', age: 58, gender: 'M', blood: 'A+', condition: 'Stroke rehab', department: 'Neurology', phone: '+1 555 0188', status: 'Admitted', lastVisit: 'Today' },
-  { id: 10243, name: 'Emily Davis', age: 27, gender: 'F', blood: 'B-', condition: 'Routine check', department: 'Pediatrics', phone: '+1 555 0199', status: 'Discharged', lastVisit: '1 week ago' },
-  { id: 10244, name: 'Robert Wilson', age: 45, gender: 'M', blood: 'AB+', condition: 'Fracture', department: 'Orthopedics', phone: '+1 555 0177', status: 'Pending', lastVisit: '3 days ago' },
-  { id: 10245, name: 'Amanda Lee', age: 39, gender: 'F', blood: 'O-', condition: 'Pregnancy', department: 'Pediatrics', phone: '+1 555 0166', status: 'Active', lastVisit: 'Yesterday' },
-  { id: 10246, name: 'David Brown', age: 62, gender: 'M', blood: 'A-', condition: 'Tumor scan', department: 'Oncology', phone: '+1 555 0155', status: 'Admitted', lastVisit: 'Today' },
-  { id: 10247, name: 'Jessica Taylor', age: 31, gender: 'F', blood: 'B+', condition: 'Migraine', department: 'Neurology', phone: '+1 555 0144', status: 'Discharged', lastVisit: '5 days ago' },
-  { id: 10248, name: 'James Anderson', age: 50, gender: 'M', blood: 'O+', condition: 'Chest pain', department: 'Cardiology', phone: '+1 555 0133', status: 'Active', lastVisit: '2 days ago' },
-  { id: 10249, name: 'Olivia Martin', age: 8, gender: 'F', blood: 'A+', condition: 'Fever', department: 'Pediatrics', phone: '+1 555 0122', status: 'Pending', lastVisit: '4 days ago' },
-  { id: 10250, name: 'William Thomas', age: 41, gender: 'M', blood: 'AB-', condition: 'X-ray', department: 'Radiology', phone: '+1 555 0111', status: 'Discharged', lastVisit: '1 week ago' },
-  { id: 10251, name: 'Sofia Reyes', age: 29, gender: 'F', blood: 'O+', condition: 'Asthma', department: 'Cardiology', phone: '+1 555 0108', status: 'Active', lastVisit: '6 hours ago' },
-  { id: 10252, name: 'Daniel Kim', age: 47, gender: 'M', blood: 'B+', condition: 'Diabetes', department: 'Neurology', phone: '+1 555 0105', status: 'Admitted', lastVisit: 'Today' },
-])
+const PER_PAGE = 20
 
 const form = ref(blankForm())
 
 function blankForm() {
   return {
-    id: null, name: '', age: null, gender: 'F', blood: 'O+',
-    condition: '', department: departments[0], phone: '', status: 'Active', lastVisit: '—',
+    id: null, name: '', email: '', phone: '', date_of_birth: '', gender: 'female', blood_type: '',
+    address: '', emergency_contact: '', insurance_number: '', allergies: '', notes: '', status: 'Active',
   }
 }
 
 function openForm(p) {
   editing.value = p ? p.id : null
-  form.value = p ? { ...p } : blankForm()
+  form.value = p
+    ? {
+        id: p.id, name: p.name, email: p.email || '', phone: p.phone || '', date_of_birth: p.date_of_birth || '',
+        gender: p.gender || 'female', blood_type: p.blood_type || '', address: p.address || '',
+        emergency_contact: p.emergency_contact || '', insurance_number: p.insurance_number || '',
+        allergies: p.allergies || '', notes: p.notes || '', status: p.status || 'Active',
+      }
+    : blankForm()
   errors.value = {}
   showForm.value = true
 }
@@ -328,24 +339,26 @@ function validate() {
   return Object.keys(errs).length === 0
 }
 
-function savePatient() {
+async function savePatient() {
   if (saving.value) return
   if (!validate()) return
   saving.value = true
-  setTimeout(() => {
+  try {
     if (editing.value) {
-      const i = patients.value.findIndex((x) => x.id === editing.value)
-      if (i > -1) patients.value[i] = { ...patients.value[i], ...form.value }
+      await patientStore.editPatient(editing.value, form.value)
       toast.success('Patient updated successfully')
     } else {
-      const id = Math.max(10000, ...patients.value.map((x) => x.id)) + 1
-      patients.value.unshift({ ...form.value, id, lastVisit: '—' })
+      await patientStore.addPatient(form.value)
       toast.success('Patient added successfully')
     }
-    saving.value = false
     showForm.value = false
     currentPage.value = 1
-  }, 500)
+    load()
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    saving.value = false
+  }
 }
 
 function openView(p) {
@@ -358,11 +371,16 @@ function openDelete(p) {
   showDelete.value = true
 }
 
-function confirmDelete() {
-  patients.value = patients.value.filter((x) => x.id !== deleteTarget.value.id)
-  toast.success(`Patient ${deleteTarget.value.name} deleted`)
-  showDelete.value = false
-  deleteTarget.value = null
+async function confirmDelete() {
+  try {
+    await patientStore.removePatient(deleteTarget.value.id)
+    toast.success(`Patient ${deleteTarget.value.name} deleted`)
+    showDelete.value = false
+    deleteTarget.value = null
+    load()
+  } catch (error) {
+    toast.error(error.message)
+  }
 }
 
 const handleExport = () => {
@@ -372,41 +390,66 @@ const handleExport = () => {
 const resetFilters = () => {
   search.value = ''
   filterStatus.value = ''
-  filterDept.value = ''
-  dateFilter.value = ''
+  filterGender.value = ''
   currentPage.value = 1
 }
 
-const hasActiveFilters = computed(() => Boolean(search.value || filterStatus.value || filterDept.value || dateFilter.value))
+const hasActiveFilters = computed(() => Boolean(search.value || filterStatus.value || filterGender.value))
 
-const filtered = computed(() => {
-  return patients.value.filter((p) => {
-    const q = search.value.toLowerCase()
-    const matchSearch = !q || p.name.toLowerCase().includes(q) || String(p.id).includes(q) || p.phone.includes(q)
-    const matchStatus = !filterStatus.value || p.status === filterStatus.value
-    const matchDept = !filterDept.value || p.department === filterDept.value
-    const matchDate = !dateFilter.value || toDateKey(p.lastVisit) === dateFilter.value
-    return matchSearch && matchStatus && matchDept && matchDate
-  })
+function onFilterChange() {
+  currentPage.value = 1
+  load()
+}
+
+const load = async () => {
+  try {
+    await patientStore.fetchPatients({
+      search: search.value,
+      status: filterStatus.value,
+      gender: filterGender.value,
+      page: currentPage.value,
+      per_page: PER_PAGE,
+    })
+  } catch (error) {
+    toast.error(error.message)
+  }
+}
+
+function goPage(page) {
+  currentPage.value = page
+  load()
+}
+
+let searchTimer = null
+watch(search, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    currentPage.value = 1
+    load()
+  }, 300)
 })
 
-const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
-const start = computed(() => (currentPage.value - 1) * perPage + 1)
-const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
-const pagedPatients = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
+onMounted(load)
 
-const activeCount = computed(() => patients.value.filter((p) => p.status === 'Active').length)
-const pendingCount = computed(() => patients.value.filter((p) => p.status === 'Pending').length)
-const admittedCount = computed(() => patients.value.filter((p) => p.status === 'Admitted').length)
+const start = computed(() => (patientStore.pagination.total === 0 ? 0 : (patientStore.pagination.current_page - 1) * patientStore.pagination.per_page + 1))
+const end = computed(() => Math.min(patientStore.pagination.current_page * patientStore.pagination.per_page, patientStore.pagination.total))
+
+const patientAge = (p) => {
+  if (!p?.date_of_birth) return '—'
+  const dob = new Date(p.date_of_birth)
+  if (Number.isNaN(dob.getTime())) return '—'
+  const diff = Date.now() - dob.getTime()
+  return Math.floor(diff / (1000 * 60 * 60 * 24 * 365.25))
+}
+
+const countByStatus = (s) => patientStore.list.filter((p) => p.status === s).length
 
 const metricCards = computed(() => [
-  { id: 'total-patients', label: 'Total Patients', value: patients.value.length, icon: 'bi bi-people-fill', color: 'var(--primary)', change: '12%' },
-  { id: 'active-today', label: 'Active Today', value: activeCount.value, icon: 'bi bi-person-check', color: 'var(--success)', change: '5%' },
-  { id: 'pending-admission', label: 'Pending Admission', value: pendingCount.value, icon: 'bi bi-hourglass-split', color: 'var(--warning)', change: '3%', trend: 'down' },
-  { id: 'admitted', label: 'Admitted', value: admittedCount.value, icon: 'bi bi-hospital', color: 'var(--purple)' },
+  { id: 'total-patients', label: 'Total Patients', value: patientStore.pagination.total, icon: 'bi bi-people-fill', color: 'var(--primary)' },
+  { id: 'active', label: 'Active', value: countByStatus('Active'), icon: 'bi bi-person-check', color: 'var(--success)' },
+  { id: 'pending', label: 'Pending', value: countByStatus('Pending'), icon: 'bi bi-hourglass-split', color: 'var(--warning)' },
+  { id: 'admitted', label: 'Admitted', value: countByStatus('Admitted'), icon: 'bi bi-hospital', color: 'var(--purple)' },
 ])
-
-const initials = (name) => name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 </script>
 
 <style scoped>

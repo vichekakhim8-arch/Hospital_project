@@ -25,17 +25,18 @@
     </div>
 
     <div class="card view-fade">
-      <template v-if="view === 'table'">
+      <LoadingState v-if="loading" text="Loading appointments…" />
+      <template v-else-if="view === 'table'">
         <div class="table-wrap">
           <table class="data-table responsive">
-            <thead><tr><th>ID</th><th>Time</th><th>Patient</th><th>Doctor</th><th>Type</th><th>Status</th><th class="text-right">Action</th></tr></thead>
+            <thead><tr><th>ID</th><th>Time</th><th>Patient</th><th>Doctor</th><th>Reason</th><th>Status</th><th class="text-right">Action</th></tr></thead>
             <tbody>
               <tr v-for="a in pagedAppts" :key="a.id">
                 <td data-label="ID"><span class="strong">{{ a.id }}</span></td>
-                <td data-label="Time"><span class="muted">{{ a.time }}</span></td>
-                <td data-label="Patient">{{ a.patient }}</td>
-                <td data-label="Doctor"><div class="cell-user"><div class="avatar sm"><i class="bi bi-person-badge" aria-hidden="true"></i></div><div class="name">{{ a.doctor }}</div></div></td>
-                <td data-label="Type"><span class="muted">{{ a.type }}</span></td>
+                <td data-label="Time"><span class="muted">{{ a.appointment_date }} · {{ a.appointment_time }}</span></td>
+                <td data-label="Patient">{{ a.patient?.name || '—' }}</td>
+                <td data-label="Doctor"><div class="cell-user"><div class="avatar sm"><i class="bi bi-person-badge" aria-hidden="true"></i></div><div class="name">{{ a.doctor?.name || '—' }}</div></div></td>
+                <td data-label="Reason"><span class="muted">{{ a.reason || '—' }}</span></td>
                 <td data-label="Status"><span class="badge" :class="statusBadge(a.status)">{{ statusLabel(a.status) }}</span></td>
                 <td data-label="Action">
                   <div class="row-actions justify-end">
@@ -61,15 +62,15 @@
           <DataCard
             v-for="a in pagedAppts"
             :key="a.id"
-            :avatar="ini(a.patient)"
-            :title="a.patient"
-            :subtitle="a.doctor"
+            :avatar="ini(a.patient?.name)"
+            :title="a.patient?.name || '—'"
+            :subtitle="a.doctor?.name || '—'"
             :id-tag="a.id"
             :status="statusLabel(a.status)"
             :status-class="statusBadge(a.status)"
           >
-            <div class="entity-meta"><i class="bi bi-clock" aria-hidden="true"></i><span>{{ a.time }}</span></div>
-            <div class="entity-meta"><i class="bi bi-tag" aria-hidden="true"></i><span>{{ a.type }}</span></div>
+            <div class="entity-meta"><i class="bi bi-clock" aria-hidden="true"></i><span>{{ a.appointment_date }} · {{ a.appointment_time }}</span></div>
+            <div class="entity-meta"><i class="bi bi-tag" aria-hidden="true"></i><span>{{ a.reason || 'No reason' }}</span></div>
             <template #actions>
               <div class="row-actions">
                 <IconButton icon="bi bi-arrow-right" label="Advance status" :disabled="a.status==='completed' || a.status==='cancelled'" @click="advance(a)" />
@@ -84,8 +85,8 @@
         </EmptyState>
       </div>
 
-      <div class="card-pad flex items-center table-footer">
-        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} appointments</span>
+      <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
+        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ total }} appointments</span>
         <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
       </div>
     </div>
@@ -94,33 +95,38 @@
       <form class="rec-form" @submit.prevent="save" novalidate>
         <div class="form-group">
           <label class="form-label" for="a-patient">Patient</label>
-          <input id="a-patient" class="form-control" :class="{ 'is-invalid': errors.patient }" v-model="form.patient" list="pat-list" placeholder="Patient name" />
-          <datalist id="pat-list"><option v-for="p in reception.patients" :key="p.id" :value="p.name"></option></datalist>
-          <div v-if="errors.patient" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient }}</div>
+          <select id="a-patient" class="form-control form-select" :class="{ 'is-invalid': errors.patient_id }" v-model="form.patient_id">
+            <option value="" disabled>Select a patient…</option>
+            <option v-for="p in patients" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+          <div v-if="errors.patient_id" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient_id }}</div>
         </div>
-        <div class="grid grid-2">
-          <div class="form-group">
-            <label class="form-label" for="a-doctor">Doctor</label>
-            <select id="a-doctor" class="form-control form-select" v-model="form.doctor">
-              <option v-for="d in reception.doctors" :key="d.id" :value="d.name">{{ d.name }} — {{ d.dept }}</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="a-type">Type</label>
-            <select id="a-type" class="form-control form-select" v-model="form.type">
-              <option>Consultation</option><option>Follow-up</option><option>Check-up</option><option>X-Ray</option><option>Lab</option>
-            </select>
-          </div>
+        <div class="form-group">
+          <label class="form-label" for="a-doctor">Doctor</label>
+          <select id="a-doctor" class="form-control form-select" :class="{ 'is-invalid': errors.doctor_id }" v-model="form.doctor_id" @change="loadSlots">
+            <option value="" disabled>Select a doctor…</option>
+            <option v-for="d in doctors" :key="d.id" :value="d.id">{{ d.name }} — {{ d.department?.name || '' }}</option>
+          </select>
+          <div v-if="errors.doctor_id" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.doctor_id }}</div>
         </div>
         <div class="grid grid-2">
           <div class="form-group">
             <label class="form-label" for="a-date">Date</label>
-            <input id="a-date" class="form-control" type="date" v-model="form.date" />
+            <input id="a-date" class="form-control" type="date" :min="todayKey" v-model="form.appointment_date" @change="loadSlots" />
           </div>
           <div class="form-group">
             <label class="form-label" for="a-time">Time</label>
-            <input id="a-time" class="form-control" type="time" v-model="form.time" />
+            <select id="a-time" class="form-control form-select" :class="{ 'is-invalid': errors.appointment_time }" v-model="form.appointment_time">
+              <option value="" disabled>Select an available slot…</option>
+              <option v-for="slot in slots" :key="slot" :value="slot">{{ slot }}</option>
+            </select>
+            <div v-if="errors.appointment_time" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.appointment_time }}</div>
+            <div v-if="!slots.length && form.doctor_id && form.appointment_date" class="form-hint">No available slots for this doctor on the selected date.</div>
           </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="a-reason">Reason</label>
+          <input id="a-reason" class="form-control" v-model="form.reason" placeholder="e.g. Follow-up consultation" />
         </div>
       </form>
       <template #footer>
@@ -136,7 +142,7 @@
     <ConfirmDialog
       v-model="showCancel"
       title="Cancel appointment?"
-      :message="`This will cancel appointment ${cancelTarget?.id || ''} for ${cancelTarget?.patient || 'this patient'}.`"
+      :message="`This will cancel appointment ${cancelTarget?.id || ''} for ${cancelTarget?.patient?.name || 'this patient'}.`"
       confirm-text="Cancel Appointment"
       @confirm="confirmCancel"
     />
@@ -144,22 +150,23 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useToast } from 'vue-toastification'
+import { receptionistService } from '../../services/receptionistService'
+import { appointmentService } from '../../services/appointmentService'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
 import IconButton from '../../components/common/IconButton.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
 import AppModal from '../../components/common/AppModal.vue'
 import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import ViewToggle from '../../components/common/ViewToggle.vue'
 import DataCard from '../../components/common/DataCard.vue'
 import AppPagination from '../../components/common/AppPagination.vue'
 import DateFilter from '../../components/common/DateFilter.vue'
-import { toDateKey } from '../../utils/formatters.js'
-import { reception, today, statusBadge, statusLabel, addAppointment } from './data.js'
 
 const route = useRoute()
 const toast = useToast()
@@ -168,33 +175,51 @@ const tab = ref('all')
 const search = ref('')
 const dateFilter = ref('')
 const currentPage = ref(1)
-const perPage = 8
 const view = ref('table')
 const showForm = ref(false)
 const showCancel = ref(false)
 const editing = ref(null)
 const cancelTarget = ref(null)
 const saving = ref(false)
+const loading = ref(false)
 const errors = ref({})
 const form = ref(blank())
 
+const appointments = ref([])
+const total = ref(0)
+const lastPage = ref(1)
+const patients = ref([])
+const doctors = ref([])
+const slots = ref([])
+
 const tabs = [
   { key: 'all', label: 'All', icon: 'bi-collection' },
-  { key: 'scheduled', label: 'Scheduled', icon: 'bi-calendar-event' },
-  { key: 'waiting', label: 'Waiting', icon: 'bi-hourglass-split' },
-  { key: 'in-consultation', label: 'In consult', icon: 'bi-person-video3' },
+  { key: 'pending', label: 'Pending', icon: 'bi-hourglass-split' },
+  { key: 'confirmed', label: 'Confirmed', icon: 'bi-calendar-check' },
   { key: 'completed', label: 'Completed', icon: 'bi-check2-all' },
+  { key: 'cancelled', label: 'Cancelled', icon: 'bi-x-circle' },
 ]
 
+const todayKey = new Date().toISOString().slice(0, 10)
+
 function blank() {
-  return { patient: '', doctor: reception.doctors[0].name, type: 'Consultation', date: today(), time: '09:00' }
+  return { patient_id: '', doctor_id: '', appointment_date: todayKey, appointment_time: '', reason: '' }
 }
-const count = (k) => (k === 'all' ? reception.appointments.length : reception.appointments.filter((a) => a.status === k).length)
+
+const totalPages = computed(() => lastPage.value || 1)
+const start = computed(() => (total.value === 0 ? 0 : (currentPage.value - 1) * perPage + 1))
+const end = computed(() => Math.min(currentPage.value * perPage, total.value))
+const perPage = 10
+
+const count = (k) => {
+  if (k === 'all') return total.value
+  return appointments.value.filter((a) => a.status === k).length
+}
 
 const metricCards = computed(() => [
-  { id: 'total', label: 'Total', value: reception.appointments.length, icon: 'bi bi-calendar-event', color: 'var(--info)' },
-  { id: 'to-process', label: 'To process', value: count('waiting') + count('checked-in'), icon: 'bi bi-hourglass-split', color: 'var(--warning)' },
-  { id: 'in-consult', label: 'In consult', value: count('in-consultation'), icon: 'bi bi-person-video3', color: 'var(--purple)' },
+  { id: 'total', label: 'Total', value: total.value, icon: 'bi bi-calendar-event', color: 'var(--info)' },
+  { id: 'to-process', label: 'To process', value: count('pending'), icon: 'bi bi-hourglass-split', color: 'var(--warning)' },
+  { id: 'confirmed', label: 'Confirmed', value: count('confirmed'), icon: 'bi bi-calendar-check', color: 'var(--primary)' },
   { id: 'completed', label: 'Completed', value: count('completed'), icon: 'bi bi-check2-all', color: 'var(--success)' },
 ])
 
@@ -203,26 +228,34 @@ function switchTab(key) {
   currentPage.value = 1
 }
 
-const filtered = computed(() =>
-  reception.appointments
-    .filter(
-      (a) =>
-        (tab.value === 'all' || a.status === tab.value) &&
-        (!search.value || (a.patient + a.doctor).toLowerCase().includes(search.value.toLowerCase())) &&
-        (!dateFilter.value || toDateKey(a.date) === dateFilter.value)
-    )
-    .slice()
-    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
-)
+const load = async () => {
+  loading.value = true
+  try {
+    const res = await receptionistService.getAppointments({
+      page: currentPage.value,
+      search: search.value || undefined,
+      status: tab.value === 'all' ? undefined : tab.value,
+      date: dateFilter.value || undefined,
+      per_page: perPage,
+    })
+    appointments.value = res?.data?.data ?? []
+    total.value = res?.data?.total ?? 0
+    lastPage.value = res?.data?.last_page ?? 1
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    loading.value = false
+  }
+}
 
-const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
-const start = computed(() => (currentPage.value - 1) * perPage + 1)
-const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
-const pagedAppts = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
+watch(search, () => {
+  currentPage.value = 1
+  load()
+})
+
+watch(currentPage, () => load())
 
 const hasActiveFilters = computed(() => Boolean(search.value || dateFilter.value))
-
-const ini = (n) => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 
 const resetFilters = () => {
   search.value = ''
@@ -230,45 +263,78 @@ const resetFilters = () => {
   currentPage.value = 1
 }
 
+const ini = (n) => (n || 'NA').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase() || 'NA'
+
 function openForm(a) {
   editing.value = a ? a.id : null
-  form.value = a ? { patient: a.patient, doctor: a.doctor, type: a.type, date: a.date, time: a.time } : blank()
+  form.value = a
+    ? { patient_id: a.patient_id, doctor_id: a.doctor_id, appointment_date: a.appointment_date, appointment_time: a.appointment_time, reason: a.reason || '' }
+    : blank()
   errors.value = {}
   showForm.value = true
+  if (form.value.doctor_id && form.value.appointment_date) loadSlots()
 }
 
 function validate() {
   const errs = {}
-  if (!form.value.patient.trim()) errs.patient = 'Patient name is required'
+  if (!form.value.patient_id) errs.patient_id = 'Select a patient'
+  if (!form.value.doctor_id) errs.doctor_id = 'Select a doctor'
+  if (!form.value.appointment_time) errs.appointment_time = 'Select an available time slot'
   errors.value = errs
   return Object.keys(errs).length === 0
 }
 
-function save() {
+async function loadSlots() {
+  if (!form.value.doctor_id || !form.value.appointment_date) return
+  try {
+    const res = await appointmentService.getAvailableSlots({
+      doctor_id: form.value.doctor_id,
+      date: form.value.appointment_date,
+    })
+    slots.value = res?.data ?? []
+  } catch (error) {
+    toast.error(error.message)
+    slots.value = []
+  }
+}
+
+async function save() {
   if (saving.value) return
   if (!validate()) return
   saving.value = true
-  setTimeout(() => {
+  try {
+    const payload = {
+      patient_id: form.value.patient_id,
+      doctor_id: form.value.doctor_id,
+      appointment_date: form.value.appointment_date,
+      appointment_time: form.value.appointment_time,
+      reason: form.value.reason || undefined,
+    }
     if (editing.value) {
-      const i = reception.appointments.findIndex((x) => x.id === editing.value)
-      if (i > -1) reception.appointments[i] = { ...reception.appointments[i], ...form.value }
+      await receptionistService.updateAppointment(editing.value, payload)
       toast.success('Appointment updated')
     } else {
-      addAppointment(form.value)
+      await receptionistService.createAppointment(payload)
       toast.success('Appointment scheduled')
     }
     saving.value = false
     showForm.value = false
     currentPage.value = 1
-  }, 400)
+    await load()
+  } catch (error) {
+    toast.error(error.message)
+    saving.value = false
+  }
 }
 
-function advance(a) {
-  const order = ['scheduled', 'checked-in', 'in-consultation', 'completed']
-  const i = order.indexOf(a.status)
-  if (i > -1 && i < order.length - 1) {
-    a.status = order[i + 1]
-    toast.info(`${a.patient} moved to ${statusLabel(a.status)}`)
+async function advance(a) {
+  if (a.status !== 'pending') return
+  try {
+    await receptionistService.updateAppointment(a.id, { status: 'confirmed' })
+    toast.info(`${a.patient?.name} moved to ${statusLabel('confirmed')}`)
+    await load()
+  } catch (error) {
+    toast.error(error.message)
   }
 }
 
@@ -277,19 +343,40 @@ function openCancel(a) {
   showCancel.value = true
 }
 
-function confirmCancel() {
-  const i = reception.appointments.findIndex((x) => x.id === cancelTarget.value.id)
-  if (i > -1) reception.appointments[i].status = 'cancelled'
-  toast.info(`Appointment ${cancelTarget.value.id} cancelled`)
-  showCancel.value = false
-  cancelTarget.value = null
+async function confirmCancel() {
+  try {
+    await receptionistService.cancelAppointment(cancelTarget.value.id, { reason: 'Cancelled at front desk' })
+    toast.info(`Appointment ${cancelTarget.value.id} cancelled`)
+    showCancel.value = false
+    cancelTarget.value = null
+    await load()
+  } catch (error) {
+    toast.error(error.message)
+  }
 }
 
-onMounted(() => {
+const statusLabel = (s) =>
+  ({ pending: 'Pending', confirmed: 'Confirmed', completed: 'Completed', cancelled: 'Cancelled' }[s] || s || '—')
+const statusBadge = (s) =>
+  ({ pending: 'badge-warning', confirmed: 'badge-info', completed: 'badge-success', cancelled: 'badge-danger' }[s] || 'badge-muted')
+
+onMounted(async () => {
+  load()
+  try {
+    const [patientsRes, doctorsRes] = await Promise.all([
+      receptionistService.getPatients({ per_page: 100 }),
+      appointmentService.getDoctorsByDepartment(),
+    ])
+    patients.value = patientsRes?.data?.data ?? []
+    doctors.value = doctorsRes?.data ?? []
+  } catch (error) {
+    toast.error(error.message)
+  }
   if (route.query.patient) {
     editing.value = null
     form.value = blank()
-    form.value.patient = route.query.patient
+    const match = patients.value.find((p) => p.name === route.query.patient)
+    if (match) form.value.patient_id = match.id
     showForm.value = true
   }
 })
@@ -302,6 +389,12 @@ onMounted(() => {
 
 .tab-count { background: var(--gray-100); color: var(--text-muted); font-size: 0.68rem; padding: 0.1rem 0.45rem; border-radius: 50px; margin-left: 0.2rem; }
 .rec-form .form-group { margin-bottom: 0.9rem; }
+
+.form-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-top: 0.35rem;
+}
 
 .table-footer {
   border-top: 1px solid var(--border);

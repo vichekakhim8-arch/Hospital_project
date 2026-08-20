@@ -163,35 +163,19 @@ function validateAll() {
   return !errors.email && !errors.password
 }
 
-async function mockLogin() {
-  await new Promise((resolve) => setTimeout(resolve, 900))
-}
-
 async function handleLogin() {
   if (loading.value) return
   if (!validateAll()) return
 
-  const email = form.email.trim().toLowerCase()
-  const name = email.split('@')[0].replace(/[._-]/g, ' ')
-  const account = demoAccounts.find((a) => a.email === email && a.password === form.password)
-
-  if (!account) {
-    toast.error('Invalid email or password. Please try again.')
-    return
-  }
-
-  const role = account.role
-
   loading.value = true
   try {
-    await mockLogin()
-    await authStore.login({ name, email, role })
+    const result = await authStore.login({ email: form.email.trim(), password: form.password })
 
-    const redirectPath = getDashboardRouteForRole(role)
+    const redirectPath = getDashboardRouteForRole(result.user?.role)
     toast.success('Login successful! Redirecting…')
     setTimeout(() => router.push(redirectPath), 450)
   } catch (e) {
-    toast.error('Invalid email or password. Please try again.')
+    toast.error(e.message || 'Invalid email or password. Please try again.')
   } finally {
     loading.value = false
   }
