@@ -15,12 +15,13 @@ const STORAGE_KEY = 'card-colors-v1'
 /* Map the CSS-var defaults used as `color` on cards to concrete hex values,
    so the switcher can render and compare them outside the card scope. */
 const VAR_HEX = {
-  'var(--primary)': '#2563eb',
-  'var(--success)': '#10b981',
+  'var(--primary)': '#0284c7',
+  'var(--success)': '#16a34a',
   'var(--warning)': '#f59e0b',
-  'var(--danger)': '#ef4444',
-  'var(--info)': '#3b82f6',
-  'var(--purple)': '#8b5cf6',
+  'var(--danger)': '#dc2626',
+  'var(--info)': '#0284c7',
+  'var(--purple)': '#7c3aed',
+  'var(--teal)': '#0d9488',
 }
 
 /** '#rrggbb' → 'rgba(r, g, b, alpha)' (falls back to neutral gray). */

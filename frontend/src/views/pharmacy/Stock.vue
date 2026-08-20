@@ -2,77 +2,75 @@
   <div class="page">
     <PageHeader title="Stock Movement" subtitle="Purchases, sales and manual adjustments in real time.">
       <template #actions>
-        <button class="btn btn-primary" type="button" @click="openForm()"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> Add Stock</button>
+        <button class="btn btn-outline" type="button" @click="openAdjust()"><i class="bi bi-sliders" aria-hidden="true"></i> Manual adjust</button>
+        <button class="btn btn-primary" type="button" @click="openPurchase()"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> Record purchase</button>
       </template>
     </PageHeader>
 
-    <DraggableStatGrid :cards="metricCards" storage-key="pharmacy-stock-card-order" />
+    <LoadingState v-if="loading" :rows="5" />
+    <ErrorState v-else-if="error" :message="error" @retry="fetchAll" />
 
-    <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search medicine or creator…" label="Search stock entries" @update:model-value="onFilterChange" />
-      <select class="form-select" v-model="typeFilter" aria-label="Filter by type" @change="onFilterChange">
-        <option value="">All types</option>
-        <option value="in">In</option>
-        <option value="out">Out</option>
-      </select>
-      <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
-        <i class="bi bi-x-circle" aria-hidden="true"></i>
-        Clear Filters
-      </button>
-    </div>
+    <template v-else>
+      <DraggableStatGrid :cards="metricCards" storage-key="pharmacy-stock-card-order" />
 
-    <div class="card">
-      <LoadingState v-if="store.loading" text="Loading stock movements…" />
+      <div class="toolbar">
+        <SearchInput v-model="search" placeholder="Search medicine or reference…" label="Search stock entries" />
+        <select class="form-select" v-model="typeFilter" aria-label="Filter by type" @change="currentPage = 1">
+          <option value="">All types</option>
+          <option value="purchase">Purchase</option>
+          <option value="sale">Sale</option>
+          <option value="adjust">Adjustment</option>
+        </select>
+        <DateFilter v-model="dateFilter" />
+        <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
+          <i class="bi bi-x-circle" aria-hidden="true"></i>
+          Clear Filters
+        </button>
+      </div>
 
-      <template v-else>
+      <div class="card">
         <div class="table-wrap">
           <table class="data-table responsive">
-            <thead><tr><th>Date</th><th>Medicine</th><th>Type</th><th class="text-right">Qty</th><th class="text-right">Unit price</th><th>Notes</th><th>Created by</th></tr></thead>
+            <thead><tr><th>Date</th><th>Medicine</th><th>Type</th><th class="text-right">Qty</th><th class="text-right">Balance</th><th>Reference</th></tr></thead>
             <tbody>
-              <tr v-for="e in store.stock" :key="e.id">
-                <td data-label="Date"><span class="muted">{{ formatDateTime(e.transaction_date) }}</span></td>
-                <td data-label="Medicine"><span class="strong">{{ e.medicine?.name || '—' }}</span></td>
+              <tr v-for="e in paged" :key="e.id">
+                <td data-label="Date"><span class="muted">{{ formatDate(e.date) }}</span></td>
+                <td data-label="Medicine"><span class="strong">{{ e.medicine }}</span></td>
                 <td data-label="Type"><span class="badge" :class="typeBadge(e.type)"><i :class="typeIcon(e.type)" aria-hidden="true"></i> {{ e.type }}</span></td>
-                <td data-label="Qty" class="text-right"><span :class="e.type === 'in' ? 'pos' : 'neg'">{{ e.type === 'in' ? '+' : '-' }}{{ e.quantity }}</span></td>
-                <td data-label="Unit price" class="text-right">{{ formatCurrency(e.unit_price) }}</td>
-                <td data-label="Notes"><span class="muted">{{ e.notes || '—' }}</span></td>
-                <td data-label="Created by"><span class="muted">{{ e.creator?.name || '—' }}</span></td>
+                <td data-label="Qty" class="text-right"><span :class="toNumber(e.qty) >= 0 ? 'pos' : 'neg'">{{ toNumber(e.qty) >= 0 ? '+' : '' }}{{ toNumber(e.qty) }}</span></td>
+                <td data-label="Balance" class="text-right">{{ e.balance }}</td>
+                <td data-label="Reference"><span class="muted">{{ e.ref || e.reference || '—' }}</span></td>
               </tr>
-              <tr v-if="!store.stock.length"><td colspan="7"><EmptyState icon="bi bi-box-seam" title="No stock movements found" message="Try adjusting your search or filters." /></td></tr>
+              <tr v-if="!paged.length"><td colspan="6"><EmptyState icon="bi bi-box-seam" title="No stock movements found" message="Try adjusting your search or filters." /></td></tr>
             </tbody>
           </table>
         </div>
 
-        <div class="card-pad flex items-center table-footer">
-          <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ store.pagination.total }} entries</span>
-          <AppPagination :current-page="store.pagination.current_page" :total-pages="store.pagination.last_page" @change="changePage" />
+        <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
+          <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} entries</span>
+          <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
         </div>
-      </template>
-    </div>
+      </div>
+    </template>
 
-    <AppModal v-model="showForm" title="Add stock">
+    <AppModal v-model="showForm" :title="formType === 'purchase' ? 'Record purchase' : 'Manual adjustment'">
       <form novalidate>
+        <div v-if="errors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.form }}</div>
         <div class="form-group">
           <label class="form-label" for="stock-med">Medicine</label>
           <select id="stock-med" class="form-control form-select" :class="{ 'is-invalid': errors.medicine_id }" v-model="form.medicine_id">
-            <option v-for="m in store.medicines" :key="m.id" :value="m.id">{{ m.name }} ({{ m.stock_quantity }} {{ m.unit }})</option>
+            <option v-for="m in medicines" :key="m.id" :value="m.id">{{ m.name }} ({{ toNumber(m.stock) }} {{ m.unit }})</option>
           </select>
           <div v-if="errors.medicine_id" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.medicine_id }}</div>
         </div>
-        <div class="grid grid-2">
-          <div class="form-group">
-            <label class="form-label" for="stock-qty">Quantity</label>
-            <input id="stock-qty" class="form-control" type="number" min="1" :class="{ 'is-invalid': errors.quantity }" v-model.number="form.quantity" />
-            <div v-if="errors.quantity" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.quantity }}</div>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="stock-price">Unit price</label>
-            <input id="stock-price" class="form-control" type="number" min="0" step="0.01" v-model.number="form.unit_price" />
-          </div>
+        <div class="form-group">
+          <label class="form-label" for="stock-qty">Quantity {{ formType === 'adjust' ? '(can be negative)' : '' }}</label>
+          <input id="stock-qty" class="form-control" type="number" :class="{ 'is-invalid': errors.quantity }" v-model.number="form.quantity" />
+          <div v-if="errors.quantity" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.quantity }}</div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="stock-notes">Notes</label>
-          <textarea id="stock-notes" class="form-control" rows="2" v-model="form.notes" placeholder="e.g. PO-204"></textarea>
+          <label class="form-label" for="stock-ref">Reference</label>
+          <input id="stock-ref" class="form-control" v-model="form.note" :placeholder="formType === 'purchase' ? 'PO-000' : 'ADJ-00'" />
         </div>
       </form>
       <template #footer>
@@ -92,110 +90,128 @@ import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
 import AppModal from '../../components/common/AppModal.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
-import LoadingState from '../../components/common/LoadingState.vue'
 import AppPagination from '../../components/common/AppPagination.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
+import DateFilter from '../../components/common/DateFilter.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import PageHeader from '../../components/common/PageHeader.vue'
-import { usePharmacyStore } from '../../stores/pharmacyStore'
-import { formatCurrency, formatDateTime } from '../../utils/formatters'
+import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
+import { getStock, getMedicines, adjustStock } from '../../services/pharmacyService'
+import { toNumber, toDateKey, formatDate } from '../../utils/formatters.js'
+import { mapServerErrors } from '../../utils/validators.js'
 
 const toast = useToast()
-const store = usePharmacyStore()
 
 const search = ref('')
 const typeFilter = ref('')
+const dateFilter = ref('')
+const currentPage = ref(1)
+const perPage = 8
 const showForm = ref(false)
+const formType = ref('purchase')
 const saving = ref(false)
 const errors = ref({})
-const form = ref(blank())
+const form = ref({ medicine_id: null, quantity: 0, note: '' })
 
-const dashboard = computed(() => store.dashboard || {})
+const loading = ref(false)
+const error = ref('')
+const stockEntries = ref([])
+const medicines = ref([])
 
-const inCount = computed(() => store.stock.filter((e) => e.type === 'in').length)
-const outCount = computed(() => store.stock.filter((e) => e.type === 'out').length)
-
-const metricCards = computed(() => [
-  { id: 'in', label: 'Stock in', value: inCount.value, icon: 'bi bi-arrow-down-left', color: 'var(--success)' },
-  { id: 'out', label: 'Stock out', value: outCount.value, icon: 'bi bi-arrow-up-right', color: 'var(--primary)' },
-  { id: 'entries', label: 'Entries', value: store.pagination.total, icon: 'bi bi-box-seam', color: 'var(--purple)' },
-  { id: 'stock-value', label: 'Stock value', value: formatCurrency(dashboard.value.stock_value), icon: 'bi bi-cash-stack', color: 'var(--warning)' },
-])
-
-const start = computed(() => (store.pagination.total ? (store.pagination.current_page - 1) * store.pagination.per_page + 1 : 0))
-const end = computed(() => Math.min(store.pagination.current_page * store.pagination.per_page, store.pagination.total))
-const hasActiveFilters = computed(() => Boolean(search.value || typeFilter.value))
-
-const typeBadge = (t) => ({ in: 'badge-success', out: 'badge-info' }[t] || 'badge-muted')
-const typeIcon = (t) => ({ in: 'bi bi-box-arrow-in-down', out: 'bi bi-cart-check' }[t] || 'bi bi-sliders')
-
-function blank() {
-  return { medicine_id: store.medicines[0]?.id || null, quantity: 1, unit_price: 0, notes: '' }
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
 }
 
-function openForm() {
-  form.value = blank()
-  errors.value = {}
-  showForm.value = true
-}
-
-function onFilterChange() {
-  fetchList(1)
-}
-
-function changePage(page) {
-  fetchList(page)
-}
-
-async function fetchList(page = 1) {
+async function fetchAll() {
+  loading.value = true
+  error.value = ''
   try {
-    await store.fetchStock({
-      search: search.value || undefined,
-      type: typeFilter.value || undefined,
-      page,
-    })
-  } catch (error) {
-    toast.error(error.message)
+    stockEntries.value = toList(await getStock())
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+  loadMedicines()
+}
+
+async function loadMedicines() {
+  try {
+    medicines.value = toList(await getMedicines())
+  } catch {
+    medicines.value = []
   }
 }
+
+onMounted(fetchAll)
+
+const purchases = computed(() => stockEntries.value.filter((e) => e.type === 'purchase').length)
+const salesCount = computed(() => stockEntries.value.filter((e) => e.type === 'sale').length)
+const adjusts = computed(() => stockEntries.value.filter((e) => e.type === 'adjust' || e.type === 'adjustment').length)
+
+const metricCards = computed(() => [
+  { id: 'purchases', label: 'Purchases', value: purchases.value, icon: 'bi bi-arrow-down-left', color: 'var(--success)' },
+  { id: 'sales-out', label: 'Sales out', value: salesCount.value, icon: 'bi bi-arrow-up-right', color: 'var(--primary)' },
+  { id: 'adjustments', label: 'Adjustments', value: adjusts.value, icon: 'bi bi-sliders', color: 'var(--warning)' },
+  { id: 'entries', label: 'Entries', value: stockEntries.value.length, icon: 'bi bi-box-seam', color: 'var(--teal)' },
+])
+
+const filtered = computed(() =>
+  stockEntries.value
+    .filter(
+      (e) =>
+        (!search.value || `${e.medicine} ${e.ref || ''} ${e.reference || ''}`.toLowerCase().includes(search.value.toLowerCase())) &&
+        (!typeFilter.value || e.type === typeFilter.value) &&
+        (!dateFilter.value || toDateKey(e.date) === dateFilter.value)
+    )
+    .slice()
+    .sort((a, b) => Number(b.id) - Number(a.id))
+)
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
+const start = computed(() => (currentPage.value - 1) * perPage + 1)
+const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
+const paged = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
+
+const hasActiveFilters = computed(() => Boolean(search.value || typeFilter.value || dateFilter.value))
+const resetFilters = () => {
+  search.value = ''
+  typeFilter.value = ''
+  dateFilter.value = ''
+  currentPage.value = 1
+}
+
+const typeBadge = (t) => ({ purchase: 'badge-success', sale: 'badge-info', adjust: 'badge-warning', adjustment: 'badge-warning' }[t] || 'badge-muted')
+const typeIcon = (t) => ({ purchase: 'bi bi-box-arrow-in-down', sale: 'bi bi-cart-check', adjust: 'bi bi-sliders', adjustment: 'bi bi-sliders' }[t])
+
+function openPurchase() { formType.value = 'purchase'; form.value = { medicine_id: medicines.value[0]?.id ?? null, quantity: 0, note: '' }; errors.value = {}; showForm.value = true }
+function openAdjust() { formType.value = 'adjust'; form.value = { medicine_id: medicines.value[0]?.id ?? null, quantity: 0, note: '' }; errors.value = {}; showForm.value = true }
 
 async function save() {
   if (saving.value) return
   errors.value = {}
   if (!form.value.medicine_id) errors.value.medicine_id = 'Select a medicine'
-  if (!form.value.quantity || form.value.quantity <= 0) errors.value.quantity = 'Enter a valid quantity'
+  if (form.value.quantity === null || form.value.quantity === undefined || form.value.quantity === '') errors.value.quantity = 'Enter a quantity'
   if (Object.keys(errors.value).length) return
   saving.value = true
   try {
-    await store.addStock({
-      medicine_id: form.value.medicine_id,
+    await adjustStock(form.value.medicine_id, {
+      type: formType.value,
       quantity: form.value.quantity,
-      unit_price: form.value.unit_price || undefined,
-      notes: form.value.notes || undefined,
+      note: form.value.note || '',
     })
-    toast.success('Stock added successfully')
+    toast.success(formType.value === 'adjust' ? 'Stock adjustment saved' : 'Purchase recorded successfully')
     showForm.value = false
-    await Promise.all([fetchList(1), store.fetchDashboard()])
-  } catch (error) {
-    toast.error(error.message)
+    await fetchAll()
+  } catch (e) {
+    if (e.status === 422 && e.errors) errors.value = mapServerErrors(e.errors)
+    else errors.value = { form: e.message }
   } finally {
     saving.value = false
   }
 }
-
-function resetFilters() {
-  search.value = ''
-  typeFilter.value = ''
-  fetchList(1)
-}
-
-onMounted(async () => {
-  try {
-    await Promise.all([fetchList(1), store.fetchMedicines({ per_page: 100 }), store.fetchDashboard()])
-  } catch (error) {
-    toast.error(error.message)
-  }
-})
 </script>
 
 <style scoped>
@@ -206,4 +222,16 @@ onMounted(async () => {
 }
 .pos { color: var(--success); font-weight: 700; }
 .neg { color: var(--danger); font-weight: 700; }
+
+.form-error {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 13px;
+  margin-bottom: 0.9rem;
+}
 </style>

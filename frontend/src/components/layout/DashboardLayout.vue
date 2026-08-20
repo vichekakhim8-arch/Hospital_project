@@ -112,7 +112,7 @@ const sidebarOpen = ref(true)
   display: grid;
   place-items: center;
   font-weight: 800;
-  background: linear-gradient(135deg, #67e8f9, #2a7de1);
+  background: linear-gradient(135deg, #5eead4, #0284c7);
   color: #fff;
 }
 

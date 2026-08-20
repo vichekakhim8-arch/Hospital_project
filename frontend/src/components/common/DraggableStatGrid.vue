@@ -89,6 +89,7 @@ watch(
 
 onMounted(async () => {
   await nextTick()
+  if (!gridRef.value) return
 
   sortable = Sortable.create(gridRef.value, {
     handle: '.drag-handle', // drag only via the handle grip

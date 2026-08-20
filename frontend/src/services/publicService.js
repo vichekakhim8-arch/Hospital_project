@@ -1,42 +1,27 @@
 import api from './api'
 
-export const getHome = async () => {
-  const response = await api.get('/public/home')
-  return response.data
-}
+/* Public-facing endpoints (no auth required on the backend). */
+export const getHomeContent = async () => api.get('/public/home')
 
-export const getDepartments = async () => {
-  const response = await api.get('/public/departments')
-  return response.data
-}
+export const getPublicDepartments = async (params = {}) => api.get('/public/departments', { params })
 
-export const getDepartment = async (id) => {
-  const response = await api.get(`/public/departments/${id}`)
-  return response.data
-}
+export const getPublicDoctors = async (params = {}) => api.get('/public/doctors', { params })
 
-export const getDoctors = async (params = {}) => {
-  const response = await api.get('/public/doctors', { params })
-  return response.data
-}
+export const getPublicDoctorSchedule = async (id, params = {}) =>
+  api.get(`/public/doctors/${id}/schedule`, { params })
 
-export const getDoctor = async (id) => {
-  const response = await api.get(`/public/doctors/${id}`)
-  return response.data
-}
+export const getPublicServices = async (params = {}) => api.get('/public/services', { params })
 
-export const getQueueDisplay = async () => {
-  const response = await api.get('/public/queue-display')
-  return response.data
-}
+export const getPublicProducts = async (params = {}) => api.get('/public/products', { params })
 
-export const publicService = {
-  getHome,
-  getDepartments,
-  getDepartment,
-  getDoctors,
-  getDoctor,
-  getQueueDisplay,
-}
+export const getPublicLabServices = async (params = {}) => api.get('/public/lab-services', { params })
 
-export default publicService
+export default {
+  getHomeContent,
+  getPublicDepartments,
+  getPublicDoctors,
+  getPublicDoctorSchedule,
+  getPublicServices,
+  getPublicProducts,
+  getPublicLabServices,
+}

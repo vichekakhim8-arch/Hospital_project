@@ -2,36 +2,40 @@ import api from './api'
 
 export const login = async (credentials) => {
   const response = await api.post('/login', credentials)
-  return response.data
+  return response
 }
 
 export const register = async (payload) => {
   const response = await api.post('/register', payload)
-  return response.data
+  return response
 }
 
 export const logout = async () => {
-  try {
-    await api.post('/logout')
-  } finally {
-    localStorage.removeItem('smart_hospital_token')
-    localStorage.removeItem('smart_hospital_user')
-  }
+  const response = await api.post('/logout')
+  return response
 }
 
 export const getProfile = async () => {
-  const response = await api.get('/user')
-  return response.data
+  return api.get('/user')
 }
 
-export const forgotPassword = async (email) => {
-  const response = await api.post('/forgot-password', { email })
-  return response.data
+export const updateProfile = async (payload) => {
+  return api.put('/user', payload)
+}
+
+export const forgotPassword = async (payload) => {
+  return api.post('/password/email', payload)
 }
 
 export const resetPassword = async (payload) => {
-  const response = await api.post('/reset-password', payload)
-  return response.data
+  return api.post('/password/reset', payload)
 }
 
-export default { login, register, logout, getProfile, forgotPassword, resetPassword }
+export default {
+  login,
+  register,
+  logout,
+  getProfile,
+  forgotPassword,
+  resetPassword,
+}

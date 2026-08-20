@@ -6,48 +6,36 @@
       </template>
     </PageHeader>
 
-    <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search suppliers…" label="Search suppliers" @update:model-value="onFilterChange" />
-      <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
-        <i class="bi bi-x-circle" aria-hidden="true"></i>
-        Clear Filters
-      </button>
-    </div>
+    <LoadingState v-if="loading" :rows="5" />
+    <ErrorState v-else-if="error" :message="error" @retry="fetchAll" />
+    <EmptyState v-else-if="!suppliers.length" icon="bi bi-truck" title="No suppliers yet" message="Add your first supplier to start managing vendors.">
+      <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Supplier</button>
+    </EmptyState>
 
-    <LoadingState v-if="store.loading" text="Loading suppliers…" />
-
-    <template v-else>
-      <div class="sup-grid">
-        <div v-for="s in store.suppliers" :key="s.id" class="sup-card card card-hover">
-          <div class="sup-head">
-            <div class="sup-avatar">{{ getInitials(s.name) }}</div>
-            <div class="row-actions">
-              <IconButton icon="bi bi-pencil" label="Edit supplier" @click="openForm(s)" />
-              <IconButton icon="bi bi-trash" label="Delete supplier" tone="danger" @click="remove(s)" />
-            </div>
+    <div v-else class="sup-grid">
+      <div v-for="s in suppliers" :key="s.id" class="sup-card card card-hover">
+        <div class="sup-head">
+          <div class="sup-avatar">{{ initials(s.name) }}</div>
+          <div class="row-actions">
+            <IconButton icon="bi bi-pencil" label="Edit supplier" @click="openForm(s)" />
+            <IconButton icon="bi bi-trash" label="Delete supplier" tone="danger" @click="remove(s)" />
           </div>
-          <h3 class="sup-name">{{ s.name }}</h3>
-          <div class="sup-contact"><i class="bi bi-person" aria-hidden="true"></i> {{ s.contact_person || '—' }}</div>
-          <div class="sup-line"><i class="bi bi-telephone" aria-hidden="true"></i> {{ s.phone || '—' }}</div>
-          <div class="sup-line"><i class="bi bi-envelope" aria-hidden="true"></i> {{ s.email || '—' }}</div>
-          <div v-if="s.address" class="sup-line"><i class="bi bi-geo-alt" aria-hidden="true"></i> {{ s.address }}</div>
-          <div class="sup-stats">
-            <div class="sup-stat"><span class="sup-val">{{ s.medicines_count }}</span><span class="sup-lbl">Medicines</span></div>
-            <div class="sup-stat"><span class="sup-val">{{ s.status }}</span><span class="sup-lbl">Status</span></div>
-          </div>
-          <div class="sup-rel"><span class="badge" :class="s.status === 'active' ? 'badge-success' : 'badge-muted'">{{ s.status === 'active' ? 'Active' : 'Inactive' }}</span></div>
         </div>
-        <div v-if="!store.suppliers.length" class="sup-card card"><EmptyState icon="bi bi-truck" title="No suppliers found" message="Try adjusting your search." /></div>
+        <h3 class="sup-name">{{ s.name }}</h3>
+        <div class="sup-contact"><i class="bi bi-person" aria-hidden="true"></i> {{ s.contact }}</div>
+        <div class="sup-line"><i class="bi bi-telephone" aria-hidden="true"></i> {{ s.phone }}</div>
+        <div class="sup-line"><i class="bi bi-envelope" aria-hidden="true"></i> {{ s.email }}</div>
+        <div class="sup-stats">
+          <div class="sup-stat"><span class="sup-val">{{ s.leadTime }}d</span><span class="sup-lbl">Lead time</span></div>
+          <div class="sup-stat"><span class="sup-val">{{ s.reliability }}%</span><span class="sup-lbl">Reliability</span></div>
+        </div>
+        <div class="sup-rel"><span :class="s.reliability >= 95 ? 'badge badge-success' : s.reliability >= 88 ? 'badge badge-warning' : 'badge badge-danger'">{{ s.reliability >= 95 ? 'Excellent' : s.reliability >= 88 ? 'Good' : 'At risk' }}</span></div>
       </div>
-
-      <div class="card-pad flex items-center table-footer">
-        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ store.pagination.total }} suppliers</span>
-        <AppPagination :current-page="store.pagination.current_page" :total-pages="store.pagination.last_page" @change="changePage" />
-      </div>
-    </template>
+    </div>
 
     <AppModal v-model="showForm" :title="editing ? 'Edit supplier' : 'Add supplier'">
       <form novalidate>
+        <div v-if="errors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.form }}</div>
         <div class="form-group">
           <label class="form-label" for="sup-name">Company</label>
           <input id="sup-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" />
@@ -55,8 +43,8 @@
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="sup-contact">Contact person</label>
-            <input id="sup-contact" class="form-control" v-model="form.contact_person" />
+            <label class="form-label" for="sup-contact">Contact</label>
+            <input id="sup-contact" class="form-control" v-model="form.contact" />
           </div>
           <div class="form-group">
             <label class="form-label" for="sup-phone">Phone</label>
@@ -67,16 +55,15 @@
           <label class="form-label" for="sup-email">Email</label>
           <input id="sup-email" class="form-control" type="email" v-model="form.email" />
         </div>
-        <div class="form-group">
-          <label class="form-label" for="sup-address">Address</label>
-          <textarea id="sup-address" class="form-control" rows="2" v-model="form.address"></textarea>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="sup-status">Status</label>
-          <select id="sup-status" class="form-control form-select" v-model="form.status">
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="sup-lead">Lead time (days)</label>
+            <input id="sup-lead" class="form-control" type="number" min="0" v-model.number="form.leadTime" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sup-rel">Reliability (%)</label>
+            <input id="sup-rel" class="form-control" type="number" min="0" max="100" v-model.number="form.reliability" />
+          </div>
         </div>
       </form>
       <template #footer>
@@ -94,68 +81,71 @@
       title="Delete supplier?"
       :message="`This will permanently remove ${deleteTarget?.name || 'this supplier'} from your vendor list. This action cannot be undone.`"
       confirm-text="Delete"
-      :loading="deleting"
+      :loading="saving"
       @confirm="confirmDelete"
     />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
 import AppModal from '../../components/common/AppModal.vue'
 import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import IconButton from '../../components/common/IconButton.vue'
 import PageHeader from '../../components/common/PageHeader.vue'
-import SearchInput from '../../components/common/SearchInput.vue'
-import EmptyState from '../../components/common/EmptyState.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
-import AppPagination from '../../components/common/AppPagination.vue'
-import { usePharmacyStore } from '../../stores/pharmacyStore'
-import { getInitials } from '../../utils/formatters'
+import ErrorState from '../../components/common/ErrorState.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { getSuppliers, createSupplier, updateSupplier, deleteSupplier } from '../../services/pharmacyService'
+import { getInitials, toNumber } from '../../utils/formatters.js'
+import { mapServerErrors } from '../../utils/validators.js'
 
 const toast = useToast()
-const store = usePharmacyStore()
 
-const search = ref('')
 const showForm = ref(false)
 const editing = ref(null)
 const saving = ref(false)
-const deleting = ref(false)
 const showDelete = ref(false)
 const deleteTarget = ref(null)
 const errors = ref({})
 const form = ref(blank())
 
-const start = computed(() => (store.pagination.total ? (store.pagination.current_page - 1) * store.pagination.per_page + 1 : 0))
-const end = computed(() => Math.min(store.pagination.current_page * store.pagination.per_page, store.pagination.total))
-const hasActiveFilters = computed(() => Boolean(search.value))
+const loading = ref(false)
+const error = ref('')
+const suppliers = ref([])
+
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
+}
+
+async function fetchAll() {
+  loading.value = true
+  error.value = ''
+  try {
+    suppliers.value = toList(await getSuppliers())
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(fetchAll)
 
 function blank() {
-  return { name: '', contact_person: '', phone: '', email: '', address: '', status: 'active' }
+  return { name: '', contact: '', phone: '', email: '', leadTime: 3, reliability: 90 }
 }
+const initials = (n) => getInitials(n)
 
 function openForm(s) {
   editing.value = s ? s.id : null
-  form.value = s ? { ...s } : blank()
+  form.value = s
+    ? { name: s.name || '', contact: s.contact || '', phone: s.phone || '', email: s.email || '', leadTime: toNumber(s.leadTime), reliability: toNumber(s.reliability) }
+    : blank()
   errors.value = {}
   showForm.value = true
-}
-
-function onFilterChange() {
-  fetchList(1)
-}
-
-function changePage(page) {
-  fetchList(page)
-}
-
-async function fetchList(page = 1) {
-  try {
-    await store.fetchSuppliers({ search: search.value, page })
-  } catch (error) {
-    toast.error(error.message)
-  }
 }
 
 async function save() {
@@ -167,17 +157,26 @@ async function save() {
   }
   saving.value = true
   try {
+    const payload = {
+      name: form.value.name.trim(),
+      contact: form.value.contact || '',
+      phone: form.value.phone || '',
+      email: form.value.email || '',
+      lead_time: form.value.leadTime ?? 0,
+      reliability: form.value.reliability ?? 0,
+    }
     if (editing.value) {
-      await store.editSupplier(editing.value, form.value)
+      await updateSupplier(editing.value, payload)
       toast.success('Supplier updated successfully')
     } else {
-      await store.addSupplier(form.value)
+      await createSupplier(payload)
       toast.success('Supplier added successfully')
     }
     showForm.value = false
-    await fetchList(store.pagination.current_page)
-  } catch (error) {
-    toast.error(error.message)
+    await fetchAll()
+  } catch (e) {
+    if (e.status === 422 && e.errors) errors.value = mapServerErrors(e.errors)
+    else errors.value = { form: e.message }
   } finally {
     saving.value = false
   }
@@ -189,32 +188,20 @@ function remove(s) {
 }
 
 async function confirmDelete() {
-  deleting.value = true
+  if (!deleteTarget.value || saving.value) return
+  saving.value = true
   try {
-    await store.removeSupplier(deleteTarget.value.id)
+    await deleteSupplier(deleteTarget.value.id)
     toast.success(`Supplier ${deleteTarget.value.name} deleted`)
     showDelete.value = false
     deleteTarget.value = null
-    await fetchList(store.pagination.current_page)
-  } catch (error) {
-    toast.error(error.message)
+    await fetchAll()
+  } catch (e) {
+    toast.error(e.message)
   } finally {
-    deleting.value = false
+    saving.value = false
   }
 }
-
-function resetFilters() {
-  search.value = ''
-  fetchList(1)
-}
-
-onMounted(async () => {
-  try {
-    await fetchList(1)
-  } catch (error) {
-    toast.error(error.message)
-  }
-})
 </script>
 
 <style scoped>
@@ -239,5 +226,16 @@ onMounted(async () => {
 .sup-val { display: block; font-weight: 800; color: var(--text-strong); font-size: 15px; }
 .sup-lbl { font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; }
 .sup-rel { margin-top: 0.4rem; }
-.table-footer { border-top: 1px solid var(--border); padding-top: 0.85rem; padding-bottom: 0.85rem; }
+
+.form-error {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 13px;
+  margin-bottom: 0.9rem;
+}
 </style>

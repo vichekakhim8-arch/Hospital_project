@@ -1,6 +1,6 @@
 <template>
   <div class="page">
-    <PageHeader title="Billing" subtitle="Invoices, payments and revenue tracking.">
+    <PageHeader title="Billing" subtitle="Invoices, payments and outstanding balances.">
       <template #actions>
         <button class="btn btn-outline" type="button" @click="handleExport">
           <i class="bi bi-download" aria-hidden="true"></i>
@@ -18,143 +18,140 @@
 
     <!-- Toolbar -->
     <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search by invoice # or patient…" label="Search invoices" />
-      <select class="form-select" v-model="filterStatus" aria-label="Filter by status" @change="onFilterChange">
+      <SearchInput v-model="search" placeholder="Search by invoice, patient or method…" label="Search invoices" />
+      <select class="form-select" v-model="filterStatus" aria-label="Filter by status" @change="currentPage = 1">
         <option value="">All Status</option>
-        <option v-for="s in statusOptions" :key="s" :value="s">{{ statusLabel(s) }}</option>
+        <option v-for="s in statusOptions" :key="s" :value="s">{{ s }}</option>
       </select>
+      <DateFilter v-model="dateFilter" />
       <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
         <i class="bi bi-x-circle" aria-hidden="true"></i>
         Clear Filters
       </button>
-      <ViewToggle v-model="view" storage-key="billing" />
+      <ViewToggle v-model="view" storage-key="billing-invoices" />
     </div>
 
-    <!-- Table -->
-    <div v-if="view === 'table'" class="card view-fade">
-      <LoadingState v-if="billingStore.loading" text="Loading invoices…" :rows="4" />
-      <div v-else class="table-wrap">
-        <table class="data-table responsive">
-          <thead>
-            <tr>
-              <th>Invoice</th>
-              <th>Patient</th>
-              <th class="text-right">Total</th>
-              <th class="text-right">Balance</th>
-              <th>Due date</th>
-              <th>Status</th>
-              <th class="text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="inv in billingStore.invoices" :key="inv.id">
-              <td data-label="Invoice">
-                <div class="cell-user">
-                  <div class="avatar sm"><i class="bi bi-receipt" aria-hidden="true"></i></div>
-                  <div>
-                    <div class="name">{{ inv.invoice_number || `#${inv.id}` }}</div>
-                    <div class="meta">{{ formatDateTime(inv.created_at) }}</div>
-                  </div>
-                </div>
-              </td>
-              <td data-label="Patient">{{ inv.patient?.name || '—' }}</td>
-              <td data-label="Total" class="text-right"><span class="strong">{{ formatCurrency(inv.total_amount) }}</span></td>
-              <td data-label="Balance" class="text-right">
-                <span class="strong" :class="{ 'text-success': (inv.balance_due ?? 0) <= 0 }">{{ formatCurrency(inv.balance_due ?? inv.total_amount - (inv.paid_amount || 0)) }}</span>
-              </td>
-              <td data-label="Due date"><span class="muted">{{ inv.due_date ? formatDate(inv.due_date) : '—' }}</span></td>
-              <td data-label="Status"><span class="badge" :class="statusClass(inv.status)">{{ statusLabel(inv.status) }}</span></td>
-              <td data-label="Actions">
-                <div class="row-actions justify-end">
-                  <IconButton icon="bi bi-eye" label="View invoice" @click="openView(inv)" />
-                  <IconButton v-if="(inv.balance_due ?? inv.total_amount - (inv.paid_amount || 0)) > 0" icon="bi bi-cash-coin" label="Record payment" @click="openPayment(inv)" />
-                  <IconButton icon="bi bi-pencil" label="Edit invoice" @click="openForm(inv)" />
-                  <IconButton icon="bi bi-trash" label="Delete invoice" tone="danger" @click="openDelete(inv)" />
-                </div>
-              </td>
-            </tr>
-            <tr v-if="billingStore.invoices.length === 0">
-              <td colspan="7">
-                <EmptyState icon="bi bi-receipt" title="No invoices found" message="Try adjusting your search or filters.">
-                  <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
-                </EmptyState>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <!-- Table / Card list -->
+    <div class="card view-fade">
+      <LoadingState v-if="loading" :rows="5" />
+      <ErrorState v-else-if="error" :message="error" @retry="fetchBilling" />
+      <template v-else-if="bills.length">
+        <template v-if="view === 'table'">
+          <div class="table-wrap">
+            <table class="data-table responsive">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Patient</th>
+                  <th>Date</th>
+                  <th>Amount</th>
+                  <th>Method</th>
+                  <th>Status</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="b in pagedBills" :key="b.id">
+                  <td data-label="Invoice"><span class="muted">#INV-{{ b.id }}</span></td>
+                  <td data-label="Patient">
+                    <div class="cell-user">
+                      <div class="avatar sm">{{ getInitials(patientOf(b)) }}</div>
+                      <div class="name">{{ patientOf(b) }}</div>
+                    </div>
+                  </td>
+                  <td data-label="Date"><span class="muted">{{ dateOf(b) }}</span></td>
+                  <td data-label="Amount"><span class="strong">{{ formatCurrency(toNumber(b.amount)) }}</span></td>
+                  <td data-label="Method">{{ methodOf(b) }}</td>
+                  <td data-label="Status"><span class="badge" :class="statusClass(statusOf(b))">{{ statusOf(b) }}</span></td>
+                  <td data-label="Actions">
+                    <div class="row-actions justify-end">
+                      <IconButton icon="bi bi-eye" label="View invoice" @click="openView(b)" />
+                      <IconButton icon="bi bi-printer" label="Print invoice" @click="printInvoice(b)" />
+                      <IconButton icon="bi bi-trash" label="Delete invoice" tone="danger" @click="openDelete(b)" />
+                    </div>
+                  </td>
+                </tr>
+                <tr v-if="pagedBills.length === 0">
+                  <td colspan="7">
+                    <EmptyState icon="bi bi-receipt" title="No invoices found" message="Try adjusting your search or filters.">
+                      <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
+                    </EmptyState>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
 
-    <!-- Card view -->
-    <div v-else class="list-grid view-fade">
-      <LoadingState v-if="billingStore.loading" text="Loading invoices…" :rows="4" />
-      <template v-else>
-        <DataCard
-          v-for="inv in billingStore.invoices"
-          :key="inv.id"
-          :avatar-icon="'bi bi-receipt'"
-          :title="inv.invoice_number || `#${inv.id}`"
-          :subtitle="inv.patient?.name || '—'"
-          :status-class="statusClass(inv.status)"
-          :status-label="statusLabel(inv.status)"
-        >
-          <div class="entity-meta"><i class="bi bi-cash-stack" aria-hidden="true"></i><span>Total</span><strong>{{ formatCurrency(inv.total_amount) }}</strong></div>
-          <div class="entity-meta"><i class="bi bi-wallet2" aria-hidden="true"></i><span>Balance</span><strong>{{ formatCurrency(inv.balance_due ?? inv.total_amount - (inv.paid_amount || 0)) }}</strong></div>
-          <div class="entity-meta"><i class="bi bi-calendar-event" aria-hidden="true"></i><span>Due</span><strong>{{ inv.due_date ? formatDate(inv.due_date) : '—' }}</strong></div>
-          <template #actions>
-            <div class="row-actions">
-              <IconButton icon="bi bi-eye" label="View invoice" @click="openView(inv)" />
-              <IconButton v-if="(inv.balance_due ?? inv.total_amount - (inv.paid_amount || 0)) > 0" icon="bi bi-cash-coin" label="Record payment" @click="openPayment(inv)" />
-              <IconButton icon="bi bi-trash" label="Delete invoice" tone="danger" @click="openDelete(inv)" />
-            </div>
-          </template>
-        </DataCard>
-        <EmptyState v-if="billingStore.invoices.length === 0" icon="bi bi-receipt" title="No invoices found" message="Try adjusting your search or filters.">
-          <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
-        </EmptyState>
+        <div v-else class="card-pad">
+          <div class="list-grid">
+            <DataCard
+              v-for="b in pagedBills"
+              :key="b.id"
+              :avatar="getInitials(patientOf(b))"
+              :title="patientOf(b)"
+              :id-tag="`Invoice #INV-${b.id}`"
+              :status="statusOf(b)"
+              :status-class="statusClass(statusOf(b))"
+            >
+              <div class="entity-meta"><i class="bi bi-calendar3" aria-hidden="true"></i><span>{{ dateOf(b) }}</span></div>
+              <div class="entity-meta"><i class="bi bi-credit-card" aria-hidden="true"></i><span>{{ methodOf(b) }}</span><strong>{{ formatCurrency(toNumber(b.amount)) }}</strong></div>
+              <template #actions>
+                <div class="row-actions">
+                  <IconButton icon="bi bi-eye" label="View invoice" @click="openView(b)" />
+                  <IconButton icon="bi bi-printer" label="Print invoice" @click="printInvoice(b)" />
+                  <IconButton icon="bi bi-trash" label="Delete invoice" tone="danger" @click="openDelete(b)" />
+                </div>
+              </template>
+            </DataCard>
+          </div>
+          <EmptyState v-if="pagedBills.length === 0" icon="bi bi-receipt" title="No invoices found" message="Try adjusting your search or filters.">
+            <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
+          </EmptyState>
+        </div>
+
+        <!-- Pagination -->
+        <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
+          <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} invoices</span>
+          <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
+        </div>
       </template>
-    </div>
 
-    <!-- Pagination -->
-    <div v-if="billingStore.pagination.last_page > 1" class="card card-pad flex items-center table-footer">
-      <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ billingStore.pagination.total }} invoices</span>
-      <AppPagination :current-page="billingStore.pagination.current_page" :total-pages="billingStore.pagination.last_page" @change="goPage" />
+      <EmptyState v-else icon="bi bi-receipt" title="No invoices yet" message="Create your first invoice to get started.">
+        <button class="btn btn-outline btn-sm" type="button" @click="openForm()">New Invoice</button>
+      </EmptyState>
     </div>
 
     <!-- Add / Edit modal -->
     <AppModal v-model="showForm" :title="editing ? 'Edit Invoice' : 'New Invoice'">
       <form @submit.prevent="saveInvoice" novalidate>
+        <div v-if="errors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.form }}</div>
         <div class="form-group">
           <label class="form-label" for="b-patient">Patient</label>
-          <select id="b-patient" class="form-control form-select" :class="{ 'is-invalid': errors.patient_id }" v-model="form.patient_id">
-            <option value="">Select a patient…</option>
-            <option v-for="p in patients" :key="p.id" :value="p.id">{{ p.name }} <template v-if="p.patient_number">(#{{ p.patient_number }})</template></option>
-          </select>
-          <div v-if="errors.patient_id" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient_id }}</div>
+          <input id="b-patient" class="form-control" :class="{ 'is-invalid': errors.patient }" v-model="form.patient" placeholder="e.g. Sarah Johnson" />
+          <div v-if="errors.patient" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.patient }}</div>
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="b-amount">Total amount ($)</label>
-            <input id="b-amount" class="form-control" type="number" min="0" step="0.01" :class="{ 'is-invalid': errors.total_amount }" v-model.number="form.total_amount" />
-            <div v-if="errors.total_amount" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.total_amount }}</div>
+            <label class="form-label" for="b-date">Date</label>
+            <input id="b-date" class="form-control" v-model="form.date" placeholder="e.g. 2026-08-18" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="b-due">Due date</label>
-            <input id="b-due" class="form-control" type="date" v-model="form.due_date" />
+            <label class="form-label" for="b-amount">Amount ($)</label>
+            <input id="b-amount" class="form-control" type="number" min="0" step="0.01" v-model.number="form.amount" />
           </div>
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="b-status">Status</label>
-            <select id="b-status" class="form-control form-select" v-model="form.status">
-              <option v-for="s in statusOptions" :key="s" :value="s">{{ statusLabel(s) }}</option>
+            <label class="form-label" for="b-method">Payment method</label>
+            <select id="b-method" class="form-control form-select" v-model="form.method">
+              <option v-for="m in methodOptions" :key="m" :value="m">{{ m }}</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label" for="b-method">Payment method</label>
-            <select id="b-method" class="form-control form-select" v-model="form.payment_method">
-              <option value="">—</option>
-              <option v-for="m in paymentMethods" :key="m" :value="m">{{ statusLabel(m) }}</option>
+            <label class="form-label" for="b-status">Status</label>
+            <select id="b-status" class="form-control form-select" v-model="form.status">
+              <option v-for="s in statusOptions" :key="s" :value="s">{{ s }}</option>
             </select>
           </div>
         </div>
@@ -170,344 +167,280 @@
       </template>
     </AppModal>
 
-    <!-- Payment modal -->
-    <AppModal v-model="showPayment" :title="`Record payment — ${paymentTarget?.invoice_number || ''}`">
-      <div class="payment-summary" v-if="paymentTarget">
-        <div class="payment-row"><span>Total due</span><strong>{{ formatCurrency(paymentTarget.total_amount) }}</strong></div>
-        <div class="payment-row"><span>Outstanding</span><strong>{{ formatCurrency(outstanding(paymentTarget)) }}</strong></div>
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="pay-amount">Amount</label>
-        <input id="pay-amount" class="form-control" type="number" min="0" step="0.01" v-model.number="paymentForm.amount" />
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="pay-method">Payment method</label>
-        <select id="pay-method" class="form-control form-select" v-model="paymentForm.payment_method">
-          <option v-for="m in paymentMethods" :key="m" :value="m">{{ statusLabel(m) }}</option>
-        </select>
-      </div>
-      <template #footer>
-        <button type="button" class="btn btn-ghost" @click="showPayment = false" :disabled="saving">Cancel</button>
-        <button type="button" class="btn btn-primary" @click="confirmPayment" :disabled="saving">
-          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
-          <i v-else class="bi bi-cash-coin" aria-hidden="true"></i>
-          Record Payment
-        </button>
-      </template>
-    </AppModal>
-
     <!-- View modal -->
-    <AppModal v-model="showView" :title="viewing?.invoice_number || 'Invoice'">
-      <LoadingState v-if="viewLoading" text="Loading invoice…" :rows="3" />
-      <template v-else-if="viewing">
-        <div class="flex items-center justify-between" style="margin-bottom: 0.85rem">
-          <div>
-            <div class="strong" style="font-size: 16px">{{ viewing.patient?.name || '—' }}</div>
-            <div class="muted" style="font-size: 13px">Created {{ formatDateTime(viewing.created_at) }}</div>
-          </div>
-          <span class="badge" :class="statusClass(viewing.status)">{{ statusLabel(viewing.status) }}</span>
+    <AppModal v-model="showView" :title="`Invoice #INV-${viewing?.id || ''}`">
+      <div v-if="viewing" class="view-grid">
+        <div class="view-field">
+          <span class="view-label">Patient</span>
+          <span class="view-value">{{ patientOf(viewing) }}</span>
         </div>
-        <div class="divider"></div>
-        <table v-if="viewing.items?.length" class="data-table">
-          <thead>
-            <tr>
-              <th>Description</th>
-              <th class="text-right">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(item, i) in viewing.items" :key="i">
-              <td>{{ item.description || '—' }}</td>
-              <td class="text-right">{{ formatCurrency(item.amount ?? item.price) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">No line items on this invoice.</p>
-        <div class="divider"></div>
-        <div class="invoice-totals">
-          <div class="payment-row"><span>Total</span><strong>{{ formatCurrency(viewing.total_amount) }}</strong></div>
-          <div class="payment-row"><span>Paid</span><strong>{{ formatCurrency(viewing.paid_amount || 0) }}</strong></div>
-          <div class="payment-row"><span>Balance</span><strong>{{ formatCurrency(outstanding(viewing)) }}</strong></div>
+        <div class="view-field">
+          <span class="view-label">Date</span>
+          <span class="view-value">{{ dateOf(viewing) }}</span>
         </div>
-        <template v-if="viewing.payments?.length">
-          <div class="divider"></div>
-          <div class="profile-section">
-            <h4>Payments</h4>
-            <div v-for="p in viewing.payments" :key="p.id" class="result-row">
-              <div class="strong">{{ formatCurrency(p.amount) }}</div>
-              <div class="muted" style="font-size: 12.5px">{{ statusLabel(p.payment_method) }} &middot; {{ formatDateTime(p.paid_at || p.created_at) }}</div>
-            </div>
-          </div>
-        </template>
-      </template>
+        <div class="view-field">
+          <span class="view-label">Amount</span>
+          <span class="view-value">{{ formatCurrency(toNumber(viewing.amount)) }}</span>
+        </div>
+        <div class="view-field">
+          <span class="view-label">Method</span>
+          <span class="view-value">{{ methodOf(viewing) }}</span>
+        </div>
+        <div class="view-field">
+          <span class="view-label">Status</span>
+          <span class="view-value"><span class="badge" :class="statusClass(statusOf(viewing))">{{ statusOf(viewing) }}</span></span>
+        </div>
+      </div>
     </AppModal>
 
     <!-- Delete confirmation -->
     <ConfirmDialog
       v-model="showDelete"
       title="Delete invoice?"
-      :message="`This will permanently delete invoice ${deleteTarget?.invoice_number || `#${deleteTarget?.id}`}. This action cannot be undone.`"
+      :message="`This will permanently delete invoice #INV-${deleteTarget?.id || ''} for ${deleteTarget ? patientOf(deleteTarget) : 'this patient'}. This action cannot be undone.`"
       confirm-text="Delete"
+      :loading="saving"
       @confirm="confirmDelete"
     />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
-import { useBillingStore } from '../../stores/billingStore'
-import { usePatientStore } from '../../stores/patientStore'
-import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
 import IconButton from '../../components/common/IconButton.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
 import AppPagination from '../../components/common/AppPagination.vue'
 import AppModal from '../../components/common/AppModal.vue'
 import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import ViewToggle from '../../components/common/ViewToggle.vue'
 import DataCard from '../../components/common/DataCard.vue'
+import DateFilter from '../../components/common/DateFilter.vue'
+import { getInvoices, createInvoice, updateInvoice, deleteInvoice, getPayments } from '../../services/billingService'
+import { mapServerErrors } from '../../utils/validators.js'
+import { formatCurrency, toNumber, getInitials, toDateKey } from '../../utils/formatters.js'
 
 const toast = useToast()
-const billingStore = useBillingStore()
-const patientStore = usePatientStore()
 
-const statusOptions = ['unpaid', 'partially_paid', 'paid', 'overdue', 'cancelled']
-const paymentMethods = ['cash', 'card', 'mobile', 'insurance']
-
-const statusLabel = (s) => {
-  const str = String(s || '').trim()
-  if (!str) return str
-  return str
-    .split(/[\s_-]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-}
-
-const statusClass = (s) => {
-  const v = String(s || '').toLowerCase()
-  if (v === 'paid') return 'badge-success'
-  if (v === 'unpaid') return 'badge-warning'
-  if (v === 'partially_paid') return 'badge-info'
-  if (v === 'overdue') return 'badge-danger'
-  return 'badge-muted'
-}
-
-const view = ref('table')
 const search = ref('')
 const filterStatus = ref('')
+const dateFilter = ref('')
 const currentPage = ref(1)
-const PER_PAGE = 20
+const perPage = 8
+const view = ref('table')
 
-const patients = ref([])
-
+const loading = ref(false)
+const error = ref('')
 const saving = ref(false)
-const viewLoading = ref(false)
 const showForm = ref(false)
-const showPayment = ref(false)
 const showView = ref(false)
 const showDelete = ref(false)
 const editing = ref(null)
-const paymentTarget = ref(null)
 const viewing = ref(null)
 const deleteTarget = ref(null)
 const errors = ref({})
 
+const bills = ref([])
+const payments = ref([])
+
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
+}
+
+async function fetchBilling() {
+  loading.value = true
+  error.value = ''
+  try {
+    bills.value = toList(await getInvoices())
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+  loadPayments()
+}
+
+async function loadPayments() {
+  try {
+    payments.value = toList(await getPayments())
+  } catch {
+    payments.value = []
+  }
+}
+
+onMounted(fetchBilling)
+
+const patientOf = (b) => b.patient || b.patient_name || b.patientName || '–'
+const dateOf = (b) => b.date || b.issued_at || b.issuedAt || b.created_at || '–'
+const methodOf = (b) => b.method || b.payment_method || b.paymentMethod || '–'
+const statusOf = (b) => b.status || '–'
+
+const statusOptions = computed(() => {
+  const base = ['Paid', 'Pending', 'Overdue']
+  const found = bills.value.map((b) => statusOf(b)).filter(Boolean)
+  return [...new Set([...base, ...found])]
+})
+
+const methodOptions = computed(() => {
+  const base = ['Card', 'Cash', 'Insurance']
+  const found = bills.value.map((b) => methodOf(b)).filter(Boolean)
+  return [...new Set([...base, ...found])]
+})
+
 const form = ref(blankForm())
-const paymentForm = ref({ amount: 0, payment_method: 'cash' })
 
 function blankForm() {
-  return { patient_id: '', total_amount: null, due_date: '', status: 'unpaid', payment_method: '' }
+  return { patient: '', date: '', amount: null, method: 'Card', status: 'Pending' }
 }
 
-function outstanding(inv) {
-  const total = Number(inv.total_amount || 0)
-  const paid = Number(inv.paid_amount || 0)
-  return Math.max(0, Number(inv.balance_due ?? total - paid))
-}
-
-function openForm(inv) {
-  editing.value = inv ? inv.id : null
-  form.value = inv
+function openForm(b) {
+  editing.value = b ? b.id : null
+  form.value = b
     ? {
-        patient_id: inv.patient_id || inv.patient?.id || '',
-        total_amount: inv.total_amount,
-        due_date: inv.due_date ? inv.due_date.slice(0, 10) : '',
-        status: inv.status || 'unpaid',
-        payment_method: inv.payment_method || '',
+        patient: patientOf(b),
+        date: dateOf(b),
+        amount: toNumber(b.amount),
+        method: methodOf(b),
+        status: statusOf(b),
       }
     : blankForm()
   errors.value = {}
   showForm.value = true
 }
 
+function validate() {
+  const errs = {}
+  if (!form.value.patient || !form.value.patient.trim()) errs.patient = 'Patient name is required'
+  errors.value = errs
+  return Object.keys(errs).length === 0
+}
+
 async function saveInvoice() {
   if (saving.value) return
-  const errs = {}
-  if (!form.value.patient_id) errs.patient_id = 'Please select a patient'
-  if (!form.value.total_amount || form.value.total_amount <= 0) errs.total_amount = 'Enter a valid amount'
-  errors.value = errs
-  if (Object.keys(errs).length) return
+  if (!validate()) return
   saving.value = true
+  errors.value = {}
   try {
     const payload = {
-      patient_id: form.value.patient_id,
-      total_amount: form.value.total_amount,
-      due_date: form.value.due_date,
+      patient: form.value.patient,
+      date: form.value.date,
+      amount: form.value.amount ?? 0,
+      payment_method: form.value.method,
       status: form.value.status,
-      payment_method: form.value.payment_method,
     }
     if (editing.value) {
-      await billingStore.editInvoice(editing.value, payload)
+      await updateInvoice(editing.value, payload)
       toast.success('Invoice updated successfully')
     } else {
-      await billingStore.addInvoice(payload)
-      toast.success('Invoice created')
+      await createInvoice(payload)
+      toast.success('Invoice created successfully')
     }
     showForm.value = false
-    currentPage.value = 1
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    await fetchBilling()
+  } catch (e) {
+    if (e.status === 422 && e.errors) errors.value = mapServerErrors(e.errors)
+    else errors.value = { form: e.message }
   } finally {
     saving.value = false
   }
 }
 
-function openPayment(inv) {
-  paymentTarget.value = inv
-  paymentForm.value = { amount: outstanding(inv), payment_method: 'cash' }
-  showPayment.value = true
-}
-
-async function confirmPayment() {
-  if (saving.value) return
-  if (!paymentForm.value.amount || paymentForm.value.amount <= 0) {
-    toast.error('Enter a valid amount')
-    return
-  }
-  saving.value = true
-  try {
-    await billingStore.makePayment(paymentTarget.value.id, {
-      amount: paymentForm.value.amount,
-      payment_method: paymentForm.value.payment_method,
-    })
-    toast.success('Payment recorded')
-    showPayment.value = false
-    paymentTarget.value = null
-    load()
-  } catch (error) {
-    toast.error(error.message)
-  } finally {
-    saving.value = false
-  }
-}
-
-async function openView(inv) {
-  viewing.value = null
+function openView(b) {
+  viewing.value = b
   showView.value = true
-  viewLoading.value = true
-  try {
-    viewing.value = await billingStore.fetchInvoice(inv.id)
-  } catch (error) {
-    toast.error(error.message)
-    viewing.value = inv
-  } finally {
-    viewLoading.value = false
-  }
 }
 
-function openDelete(inv) {
-  deleteTarget.value = inv
+function printInvoice(b) {
+  if (!b) return
+  toast.info(`Printing invoice #INV-${b.id}…`)
+}
+
+function openDelete(b) {
+  deleteTarget.value = b
   showDelete.value = true
 }
 
 async function confirmDelete() {
+  if (!deleteTarget.value) return
+  if (saving.value) return
+  saving.value = true
   try {
-    await billingStore.removeInvoice(deleteTarget.value.id)
-    toast.success('Invoice deleted')
+    await deleteInvoice(deleteTarget.value.id)
+    toast.success(`Invoice #INV-${deleteTarget.value.id} deleted`)
     showDelete.value = false
     deleteTarget.value = null
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    await fetchBilling()
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
+    saving.value = false
   }
 }
 
 const handleExport = () => {
-  toast.info('Billing export is being prepared…')
+  if (!bills.value.length) {
+    toast.info('No billing data to export')
+    return
+  }
+  toast.info(`Exporting ${bills.value.length} invoice(s)…`)
 }
 
 const resetFilters = () => {
   search.value = ''
   filterStatus.value = ''
+  dateFilter.value = ''
   currentPage.value = 1
 }
 
-const hasActiveFilters = computed(() => Boolean(search.value || filterStatus.value))
+const hasActiveFilters = computed(() => Boolean(search.value || filterStatus.value || dateFilter.value))
 
-function onFilterChange() {
-  currentPage.value = 1
-  load()
-}
+const filtered = computed(() =>
+  bills.value.filter((b) => {
+    const q = search.value.toLowerCase()
+    const matchSearch =
+      !q ||
+      String(b.id).includes(q) ||
+      patientOf(b).toLowerCase().includes(q) ||
+      methodOf(b).toLowerCase().includes(q)
+    const matchStatus = !filterStatus.value || statusOf(b) === filterStatus.value
+    const matchDate = !dateFilter.value || toDateKey(dateOf(b)) === dateFilter.value
+    return matchSearch && matchStatus && matchDate
+  })
+)
 
-const load = async () => {
-  try {
-    await billingStore.fetchInvoices({
-      search: search.value,
-      status: filterStatus.value,
-      page: currentPage.value,
-      per_page: PER_PAGE,
-    })
-  } catch (error) {
-    toast.error(error.message)
-  }
-}
+const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
+const start = computed(() => (currentPage.value - 1) * perPage + 1)
+const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
+const pagedBills = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
 
-function goPage(page) {
-  currentPage.value = page
-  load()
-}
-
-let searchTimer = null
-watch(search, () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    currentPage.value = 1
-    load()
-  }, 300)
-})
-
-const loadFormData = async () => {
-  try {
-    await patientStore.fetchPatients({ per_page: 100, page: 1 })
-    patients.value = patientStore.list
-  } catch (error) {
-    toast.error(error.message)
-  }
-}
-
-onMounted(() => {
-  load()
-  loadFormData()
-})
-
-const start = computed(() => (billingStore.pagination.total === 0 ? 0 : (billingStore.pagination.current_page - 1) * billingStore.pagination.per_page + 1))
-const end = computed(() => Math.min(billingStore.pagination.current_page * billingStore.pagination.per_page, billingStore.pagination.total))
-
-const totalOutstanding = computed(() => billingStore.invoices.reduce((sum, inv) => sum + outstanding(inv), 0))
-const unpaidCount = computed(() => billingStore.invoices.filter((inv) => ['unpaid', 'partially_paid', 'overdue'].includes(String(inv.status || '').toLowerCase())).length)
-const revenueToday = computed(() => billingStore.invoices.filter((inv) => String(inv.status || '').toLowerCase() === 'paid').reduce((sum, inv) => sum + Number(inv.paid_amount || 0), 0))
+const isPaid = (b) => String(statusOf(b)).toLowerCase() === 'paid'
+const revenue = computed(() => bills.value.reduce((sum, b) => sum + toNumber(b.amount), 0))
+const collected = computed(() => bills.value.filter((b) => isPaid(b)).reduce((sum, b) => sum + toNumber(b.amount), 0))
+const outstanding = computed(() => bills.value.filter((b) => !isPaid(b)).reduce((sum, b) => sum + toNumber(b.amount), 0))
+const paymentsTotal = computed(() =>
+  payments.value.reduce((sum, p) => sum + (toNumber(p.amount) || toNumber(p.total) || 0), 0)
+)
 
 const metricCards = computed(() => [
-  { id: 'invoices', label: 'Invoices', value: billingStore.pagination.total, icon: 'bi bi-receipt', color: 'var(--primary)' },
-  { id: 'outstanding', label: 'Outstanding', value: formatCurrency(totalOutstanding.value), icon: 'bi bi-wallet2', color: 'var(--warning)' },
-  { id: 'unpaid', label: 'Unpaid', value: unpaidCount.value, icon: 'bi bi-hourglass-split', color: 'var(--danger)' },
-  { id: 'collected', label: 'Collected', value: formatCurrency(revenueToday.value), icon: 'bi bi-cash-stack', color: 'var(--success)' },
+  { id: 'revenue', label: 'Revenue', value: bills.value.length ? formatCurrency(revenue.value) : '–', icon: 'bi bi-cash-stack', color: 'var(--primary)' },
+  { id: 'collected', label: 'Collected', value: bills.value.length ? formatCurrency(collected.value) : '–', icon: 'bi bi-check2-circle', color: 'var(--success)' },
+  { id: 'outstanding', label: 'Outstanding', value: bills.value.length ? formatCurrency(outstanding.value) : '–', icon: 'bi bi-exclamation-circle', color: 'var(--warning)' },
+  { id: 'payments', label: 'Payments', value: payments.value.length ? formatCurrency(paymentsTotal.value) : '–', icon: 'bi bi-credit-card', color: 'var(--teal)' },
 ])
+
+const statusClass = (s) => {
+  const key = String(s || '').toLowerCase()
+  if (key === 'paid') return 'badge-success'
+  if (key === 'pending') return 'badge-warning'
+  if (key === 'overdue') return 'badge-danger'
+  return 'badge-info'
+}
 </script>
 
 <style scoped>
@@ -521,48 +454,42 @@ const metricCards = computed(() => [
   padding-bottom: 0.85rem;
 }
 
-.text-success {
-  color: var(--success) !important;
-}
-
-.payment-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-  padding: 0.7rem 0.9rem;
-  margin-bottom: 1rem;
-}
-
-.payment-row {
+.form-error {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 14px;
+  gap: 0.4rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 13px;
+  margin-bottom: 0.9rem;
 }
 
-.payment-row strong {
-  color: var(--text-strong);
+/* View modal */
+.view-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
 }
 
-.invoice-totals {
+.view-field {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 2px;
 }
 
-.profile-section h4 {
+.view-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+}
+
+.view-value {
   font-size: 14px;
   font-weight: 600;
-  margin-bottom: 4px;
-}
-
-.result-row {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.55rem 0.75rem;
-  margin-bottom: 0.45rem;
-  background: var(--surface-2);
+  color: var(--text-strong);
 }
 </style>

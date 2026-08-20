@@ -5,46 +5,37 @@
         <TimeRangeFilter v-model="selectedRange" />
       </template>
       <template #actions>
-        <button class="btn btn-outline" type="button" @click="loadData">
+        <button class="btn btn-outline" type="button" @click="handleRefresh">
           <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
           Refresh
+        </button>
+        <button class="btn btn-primary" type="button" @click="handleNewHospital">
+          <i class="bi bi-plus-circle" aria-hidden="true"></i>
+          New Hospital
         </button>
       </template>
     </DashboardHeader>
 
-    <DashboardToolbar
-      v-model:search="searchQuery"
-      v-model:category="activeCategory"
-      :categories="categories"
-      v-model:view="gridView"
-      view-storage-key="super-admin-dashboard-view"
-    />
-
     <DraggableStatGrid
       :cards="filteredCards"
       storage-key="super-admin-dashboard-card-order"
-      :view="gridView"
-      :search="searchQuery"
     />
 
     <div class="split-2">
       <div class="card card-pad">
         <div class="card-head">
-          <div><h3>Appointments Trend</h3><span class="sub">Last 7 days</span></div>
+          <div><h3>Platform Activity</h3><span class="sub">Last 8 months</span></div>
         </div>
         <div class="bar-chart">
-          <div v-for="(d,i) in trend" :key="i" class="bar-wrapper">
-            <div class="bar" :style="{height:barHeight(d)+'%'}"></div>
-            <span class="bar-label">{{ labels[i] }}</span>
-          </div>
+          <div v-for="(d,i) in activity" :key="i" class="bar-wrapper"><div class="bar" :style="{height:d+'%'}"></div><span class="bar-label">{{ labels[i] }}</span></div>
         </div>
       </div>
       <div class="card card-pad">
         <div class="card-head">
-          <div><h3>Appointments by Status</h3><span class="sub">Current distribution</span></div>
+          <div><h3>Hospitals by Status</h3><span class="sub">Occupancy overview</span></div>
         </div>
         <div class="department-list">
-          <div v-for="h in statusRows" :key="h.name" class="department-item">
+          <div v-for="h in hospitals" :key="h.name" class="department-item">
             <span class="dept-name">{{ h.name }}</span>
             <div class="dept-bar-track"><div class="dept-bar" :style="{width:h.v+'%',background:h.c}"></div></div>
             <span class="dept-value">{{ h.v }}%</span>
@@ -60,100 +51,62 @@
       <div class="grid grid-3">
         <div class="health-item"><i class="bi bi-database-check" style="color:var(--success)" aria-hidden="true"></i><div><div class="strong">Database</div><div class="muted">Operational</div></div></div>
         <div class="health-item"><i class="bi bi-hdd-network" style="color:var(--success)" aria-hidden="true"></i><div><div class="strong">API Gateway</div><div class="muted">Operational</div></div></div>
-        <div class="health-item"><i class="bi bi-server" style="color:var(--success)" aria-hidden="true"></i><div><div class="strong">Web Server</div><div class="muted">Operational</div></div></div>
+        <div class="health-item"><i class="bi bi-cloud-arrow-up" style="color:var(--warning)" aria-hidden="true"></i><div><div class="strong">Backup Sync</div><div class="muted">Pending</div></div></div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useToast } from 'vue-toastification'
 import { useAuthStore } from '../../stores/authStore'
-import { reportService } from '../../services/reportService'
-import { getGreeting, getTodayLabel, formatCurrency } from '../../utils/formatters'
+import { getGreeting, getTodayLabel } from '../../utils/formatters'
 import DashboardHeader from '../../components/common/DashboardHeader.vue'
 import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
-import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 
 const toast = useToast()
 const auth = useAuthStore()
 
 const greeting = computed(() => getGreeting(auth.user?.name))
-const subtitle = computed(() => `Global oversight of the platform — ${getTodayLabel()}`)
+const subtitle = computed(() => `Global oversight of all hospitals and the platform â€” ${getTodayLabel()}`)
 
-const selectedRange = ref('This Week')
+const selectedRange = ref('This Month')
 
-/* ── Toolbar state (search / category / view) ── */
+/* â”€â”€ Toolbar state (search / category / view) â”€â”€ */
 const searchQuery = ref('')
 const activeCategory = ref('All')
-const gridView = ref('grid')
 
-const summary = ref(null)
+const metricCards = [
+  { id: 'hospitals', label: 'Hospitals', value: '12', icon: 'bi bi-hospital', color: 'var(--primary)', change: '2', group: 'Network' },
+  { id: 'total-users', label: 'Total Users', value: '8,420', icon: 'bi bi-people', color: 'var(--success)', change: '5%', group: 'Network' },
+  { id: 'uptime', label: 'Uptime', value: '99.2%', icon: 'bi bi-activity', color: 'var(--warning)', group: 'Health' },
+  { id: 'open-alerts', label: 'Open Alerts', value: '3', icon: 'bi bi-shield-check', color: 'var(--teal)', group: 'Health' },
+]
 
-const metricCards = computed(() => {
-  const s = summary.value || {}
-  return [
-    { id: 'patients', label: 'Total Patients', value: String(s.total_patients ?? 0), icon: 'bi bi-people', color: 'var(--primary)', group: 'Patients' },
-    { id: 'doctors', label: 'Active Doctors', value: String(s.total_doctors ?? 0), icon: 'bi bi-person-heart', color: 'var(--info)', group: 'Staff' },
-    { id: 'users', label: 'Total Users', value: String(s.total_users ?? 0), icon: 'bi bi-person-badge', color: 'var(--success)', group: 'Staff' },
-    { id: 'revenue', label: 'Revenue', value: formatCurrency(s.revenue ?? 0), icon: 'bi bi-cash', color: 'var(--warning)', group: 'Financial' },
-    { id: 'today-appointments', label: "Today's Appointments", value: String(s.today_appointments ?? 0), icon: 'bi bi-calendar-check', color: 'var(--purple)', group: 'Appointments' },
-    { id: 'pending-appointments', label: 'Pending Appointments', value: String(s.pending_appointments ?? 0), icon: 'bi bi-hourglass-split', color: 'var(--danger)', group: 'Appointments' },
-    { id: 'today-queues', label: "Today's Queues", value: String(s.today_queues ?? 0), icon: 'bi bi-signpost-split', color: 'var(--primary)', group: 'Appointments' },
-  ]
-})
-
-const categories = computed(() => ['All', ...new Set(metricCards.value.map((card) => card.group))])
+const categories = computed(() => ['All', ...new Set(metricCards.map((card) => card.group))])
 const filteredCards = computed(() =>
-  activeCategory.value === 'All' ? metricCards.value : metricCards.value.filter((card) => card.group === activeCategory.value)
+  activeCategory.value === 'All' ? metricCards : metricCards.filter((card) => card.group === activeCategory.value)
 )
 
-const STATUS_COLORS = {
-  pending: 'var(--warning)',
-  confirmed: 'var(--primary)',
-  completed: 'var(--success)',
-  cancelled: 'var(--danger)',
+const labels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug']
+const activity = [62,58,70,66,80,74,88,92]
+const hospitals = [
+  { name: 'Central Medical', v: 96, c: '#0284c7' },
+  { name: 'Northside Clinic', v: 82, c: '#16a34a' },
+  { name: 'Eastview Hospital', v: 74, c: '#7c3aed' },
+  { name: 'Southgate Care', v: 90, c: '#f59e0b' },
+  { name: 'Westend Health', v: 68, c: '#dc2626' },
+]
+
+const handleRefresh = () => {
+  toast.info('Dashboard data refreshed')
 }
 
-const labels = computed(() => {
-  const days = summary.value?.appointments_last_7_days || []
-  return days.map((d) => String(d.date).slice(5))
-})
-
-const trend = computed(() => summary.value?.appointments_last_7_days || [])
-
-const statusRows = computed(() => {
-  const byStatus = summary.value?.appointments_by_status || {}
-  const rows = Object.entries(byStatus).map(([name, count]) => ({
-    name: String(name).charAt(0).toUpperCase() + String(name).slice(1),
-    count,
-    v: 0,
-    c: STATUS_COLORS[name] || 'var(--primary)',
-  }))
-  const total = rows.reduce((sum, r) => sum + r.count, 0) || 1
-  rows.forEach((r) => {
-    r.v = Math.round((r.count / total) * 100)
-  })
-  return rows.sort((a, b) => b.count - a.count)
-})
-
-function barHeight(d) {
-  const max = Math.max(1, ...trend.value.map((x) => x.total))
-  return Math.round((d.total / max) * 100)
+const handleNewHospital = () => {
+  toast.info('New hospital form is opening\u2026')
 }
-
-async function loadData() {
-  try {
-    const res = await reportService.getSummary()
-    summary.value = res?.data ?? res ?? null
-  } catch (e) {
-    toast.error(e.message)
-  }
-}
-
-onMounted(loadData)
 </script>
 
 <style scoped>

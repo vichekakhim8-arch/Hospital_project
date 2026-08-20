@@ -1,104 +1,44 @@
-﻿<template>
-  <div class="Services page-container">
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Our Services</h1>
-        <p class="page-subtitle">A full range of medical services to care for you and your family.</p>
+<template>
+  <div>
+    <PageHero
+      :kicker="t('publicViews.services.kicker')"
+      :title="t('publicViews.services.title')"
+      :description="t('publicViews.services.description')"
+      :crumbs="[{ label: t('publicViews.services.crumb') }]"
+    />
+
+    <section class="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+      <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <ServiceCard v-for="service in services" :key="service.id" :service="service" />
       </div>
-    </div>
 
-    <AppLoader v-if="loading" text="Loading services..." />
-
-    <div v-else-if="services.length" class="grid grid-3">
-      <RouterLink
-        v-for="service in services"
-        :key="service.id"
-        :to="`/services/${service.id}`"
-        class="card card-hover service-card"
-      >
-        <div class="service-icon">
-          <i :class="service.icon || 'bi bi-heart-pulse'" aria-hidden="true"></i>
+      <div class="mt-14 grid gap-8 lg:grid-cols-2">
+        <div class="rounded-2xl border border-ink-200/70 bg-white p-6 shadow-sm shadow-ink-900/5 dark:border-slate-700 dark:bg-slate-900 sm:p-8">
+          <h2 class="font-display text-lg font-800 text-ink-900 dark:text-slate-100">{{ t('publicViews.services.labTitle') }}</h2>
+          <p class="mt-2 text-sm leading-relaxed text-ink-500 dark:text-slate-400">{{ t('publicViews.services.labText') }}</p>
+          <RouterLink to="/laboratory" class="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-medical-600 transition hover:gap-2.5 dark:text-medical-400">
+            {{ t('publicViews.services.viewLab') }} <i class="bi bi-arrow-right" aria-hidden="true"></i>
+          </RouterLink>
         </div>
-        <h3 class="service-name">{{ service.name }}</h3>
-        <p class="service-desc">{{ service.description }}</p>
-        <span class="service-link">Learn more <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-      </RouterLink>
-    </div>
-
-    <div v-else class="card empty-state">
-      <i class="bi bi-heart-pulse" aria-hidden="true"></i>
-      <h4>No services yet</h4>
-      <p>Services will be listed here once available.</p>
-    </div>
+        <div class="rounded-2xl border border-ink-200/70 bg-white p-6 shadow-sm shadow-ink-900/5 dark:border-slate-700 dark:bg-slate-900 sm:p-8">
+          <h2 class="font-display text-lg font-800 text-ink-900 dark:text-slate-100">{{ t('publicViews.services.pharmacyTitle') }}</h2>
+          <p class="mt-2 text-sm leading-relaxed text-ink-500 dark:text-slate-400">{{ t('publicViews.services.pharmacyText') }}</p>
+          <RouterLink to="/pharmacy" class="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-medical-600 transition hover:gap-2.5 dark:text-medical-400">
+            {{ t('publicViews.services.visitPharmacy') }} <i class="bi bi-arrow-right" aria-hidden="true"></i>
+          </RouterLink>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
-import { storeToRefs } from 'pinia'
-import { usePublicStore } from '../../stores/publicStore'
-import { useToast } from 'vue-toastification'
-import AppLoader from '../../components/common/AppLoader.vue'
+import { useI18n } from 'vue-i18n'
+import PageHero from '../../components/public/common/PageHero.vue'
+import ServiceCard from '../../components/public/services/ServiceCard.vue'
+import { services } from '../../data/publicSite.js'
 
-const publicStore = usePublicStore()
-const toast = useToast()
+const { t } = useI18n()
 
-const { services, loading } = storeToRefs(publicStore)
-
-onMounted(() => {
-  publicStore.fetchHome().catch((e) => toast.error(e.message))
-})
+const servicesWithIds = services.map((s, i) => ({ ...s, id: i + 1 }))
 </script>
-
-<style scoped>
-.page-container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 3rem 1.5rem;
-}
-
-.page-header {
-  margin-bottom: 1.5rem;
-}
-
-.service-card {
-  padding: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  text-decoration: none;
-}
-
-.service-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.3rem;
-  margin-bottom: 0.35rem;
-}
-
-.service-name {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-strong);
-}
-
-.service-desc {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  line-height: 1.55;
-  margin: 0;
-  flex: 1;
-}
-
-.service-link {
-  color: var(--primary);
-  font-size: 0.83rem;
-  font-weight: 600;
-}
-</style>

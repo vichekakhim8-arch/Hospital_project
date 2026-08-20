@@ -1,15 +1,14 @@
 <template>
   <div class="page">
-    <PageHeader title="Patient Reports" subtitle="Demographic insights and patient activity.">
+    <PageHeader title="Patient Reports" subtitle="Demographic insights, care usage and patient engagement indicators.">
       <template #actions>
-        <select class="form-select" style="width:auto" v-model="range" aria-label="Report period" @change="loadData">
-          <option value="7">Last 7 days</option>
-          <option value="30">Last 30 days</option>
-          <option value="90">Last 90 days</option>
-        </select>
-        <button class="btn btn-outline" type="button" @click="loadData">
-          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-          Refresh
+        <button class="btn btn-outline" type="button" @click="handleFilter">
+          <i class="bi bi-funnel" aria-hidden="true"></i>
+          Filter
+        </button>
+        <button class="btn btn-primary" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
         </button>
       </template>
     </PageHeader>
@@ -19,13 +18,13 @@
     <div class="split-2">
       <div class="card card-pad">
         <div class="card-head compact">
-          <h3>Patient Age Groups</h3>
-          <span class="badge badge-success"><i class="bi bi-people" aria-hidden="true"></i> {{ patients.length }} listed</span>
+          <h3>Patient Demographics</h3>
+          <span class="badge badge-success"><i class="bi bi-arrow-up" aria-hidden="true"></i> +11%</span>
         </div>
         <div class="donut-wrap">
-          <div class="donut-chart" :style="{ background: donutStyle }">
+          <div class="donut-chart">
             <div class="donut-inner">
-              <strong>{{ adultPct }}%</strong>
+              <strong>64%</strong>
               <small>Adults</small>
             </div>
           </div>
@@ -50,88 +49,44 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useToast } from 'vue-toastification'
-import { reportService } from '../../services/reportService'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 
 const toast = useToast()
 
-const range = ref('30')
-const report = ref(null)
+const stats = ref([
+  { label: 'Active Patients', value: '12,430', color: 'var(--primary)', icon: 'bi bi-people-fill' },
+  { label: 'New Visits', value: '1,680', color: 'var(--success)', icon: 'bi bi-person-plus' },
+  { label: 'Follow-ups', value: '940', color: 'var(--warning)', icon: 'bi bi-calendar-check' },
+  { label: 'Satisfaction', value: '96.4%', color: 'var(--teal)', icon: 'bi bi-emoji-smile' },
+])
 
-const patients = computed(() => report.value?.patients || [])
-
-const metricCards = computed(() => {
-  const r = report.value || {}
-  return [
-    { id: 'total-patients', label: 'Total Patients', value: String(r.total_patients ?? 0), color: 'var(--primary)', icon: 'bi bi-people-fill' },
-    { id: 'new-patients', label: 'New Patients', value: String(r.new_patients ?? 0), color: 'var(--success)', icon: 'bi bi-person-plus' },
-    { id: 'active-appointments', label: 'Active Appointments', value: String(r.active_appointments ?? 0), color: 'var(--warning)', icon: 'bi bi-calendar-check' },
-    { id: 'listed', label: 'Patients Listed', value: String(patients.value.length), color: 'var(--purple)', icon: 'bi bi-person-vcard' },
-  ]
-})
-
-function ageGroup(p) {
-  if (!p.date_of_birth) return 'adult'
-  const age = Math.floor((Date.now() - new Date(p.date_of_birth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
-  if (age < 18) return 'child'
-  if (age >= 60) return 'senior'
-  return 'adult'
-}
-
-const ageGroups = computed(() => {
-  const counts = { child: 0, adult: 0, senior: 0 }
-  patients.value.forEach((p) => {
-    counts[ageGroup(p)] += 1
-  })
-  return counts
-})
-
-const totalPatients = computed(() => patients.value.length || 1)
-
-const childPct = computed(() => Math.round((ageGroups.value.child / totalPatients.value) * 100))
-const adultPct = computed(() => Math.round((ageGroups.value.adult / totalPatients.value) * 100))
-const seniorPct = computed(() => Math.max(0, 100 - childPct.value - adultPct.value))
-
-const donutStyle = computed(
-  () =>
-    `conic-gradient(var(--primary) 0 ${adultPct.value}%, var(--warning) ${adultPct.value}% ${adultPct.value + childPct.value}%, var(--purple) ${adultPct.value + childPct.value}% 100%)`
+const metricCards = computed(() =>
+  stats.value.map((item) => ({
+    id: item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    label: item.label,
+    value: item.value,
+    icon: item.icon,
+    color: item.color,
+  }))
 )
 
-const usage = computed(() => {
-  const withAppointments = patients.value.filter((p) => (p.appointments_count || 0) > 0).length
-  const withRecords = patients.value.filter((p) => (p.medical_records_count || 0) > 0).length
-  const newCount = report.value?.new_patients || 0
-  const totalAll = report.value?.total_patients || 1
-  return [
-    { label: 'With Appointments', value: Math.round((withAppointments / totalPatients.value) * 100), color: 'var(--primary)' },
-    { label: 'With Medical Records', value: Math.round((withRecords / totalPatients.value) * 100), color: 'var(--success)' },
-    { label: 'New This Period', value: Math.round((newCount / totalAll) * 100), color: 'var(--warning)' },
-  ]
-})
+const usage = ref([
+  { label: 'Outpatient', value: 82, color: 'var(--primary)' },
+  { label: 'Emergency', value: 64, color: 'var(--warning)' },
+  { label: 'Inpatient', value: 58, color: 'var(--success)' },
+  { label: 'Telehealth', value: 38, color: 'var(--teal)' },
+])
 
-function datesFor(rangeDays) {
-  const to = new Date()
-  const from = new Date()
-  from.setDate(from.getDate() - Number(rangeDays))
-  return {
-    from: from.toISOString().slice(0, 10),
-    to: to.toISOString().slice(0, 10),
-  }
+const handleExport = () => {
+  toast.info('Patient report export is being prepared…')
 }
 
-async function loadData() {
-  try {
-    const res = await reportService.getPatientReport(datesFor(range.value))
-    report.value = res?.data ?? res ?? null
-  } catch (e) {
-    toast.error(e.message)
-  }
+const handleFilter = () => {
+  toast.info('Filter options are opening\u2026')
 }
-
-onMounted(loadData)
 </script>
 
 <style scoped>
@@ -146,6 +101,7 @@ onMounted(loadData)
   width: 160px;
   height: 160px;
   border-radius: 50%;
+  background: conic-gradient(var(--primary) 0 64%, var(--warning) 64% 84%, var(--gray-200) 84% 100%);
   display: flex;
   align-items: center;
   justify-content: center;

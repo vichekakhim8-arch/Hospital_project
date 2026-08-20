@@ -6,7 +6,16 @@
         <img :src="logo" alt="Smart Hospital Logo" />
       </div>
       <h1 class="brand-name">Smart <span>Hospital</span></h1>
-      <p class="brand-tagline">Healthcare Management System</p>
+      <p class="brand-tagline">{{ t('auth.tagline') }}</p>
+    </div>
+
+    <!-- Login required notice -->
+    <div v-if="redirectTarget" class="auth-notice" role="status">
+      <i class="bi bi-shield-lock" aria-hidden="true"></i>
+      <div class="auth-notice__body">
+        <strong>{{ noticeTitle }}</strong>
+        <span>{{ noticeMessage }}</span>
+      </div>
     </div>
 
     <!-- Form -->
@@ -19,12 +28,12 @@
           :class="{ 'is-invalid': touched.email && errors.email }"
           id="email"
           v-model="form.email"
-          placeholder="Enter your email"
+          :placeholder="t('auth.emailPlaceholder')"
           autocomplete="email"
           @blur="onBlur('email')"
           @input="onInput('email')"
         />
-        <label for="email">Email</label>
+        <label for="email">{{ t('app.email') }}</label>
         <i class="bi bi-envelope input-icon" aria-hidden="true"></i>
         <div v-if="touched.email && errors.email" class="invalid-feedback">
           <i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.email }}
@@ -39,17 +48,17 @@
           :class="{ 'is-invalid': touched.password && errors.password }"
           id="password"
           v-model="form.password"
-          placeholder="Enter your password"
+          :placeholder="t('auth.passwordPlaceholder')"
           autocomplete="current-password"
           @blur="onBlur('password')"
           @input="onInput('password')"
         />
-        <label for="password">Password</label>
+        <label for="password">{{ t('app.password') }}</label>
         <button
           type="button"
           class="toggle-password"
           @click="showPassword = !showPassword"
-          :aria-label="showPassword ? 'Hide password' : 'Show password'"
+          :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
         >
           <i :class="showPassword ? 'bi bi-eye-slash' : 'bi bi-eye'" aria-hidden="true"></i>
         </button>
@@ -62,52 +71,39 @@
       <div class="form-options">
         <label class="remember">
           <input class="remember-input" type="checkbox" id="remember" v-model="form.remember" />
-          <span class="remember-label">Remember me</span>
+          <span class="remember-label">{{ t('app.rememberMe') }}</span>
         </label>
-        <RouterLink to="/forgot-password" class="forgot-link">Forgot Password?</RouterLink>
+        <RouterLink to="/forgot-password" class="forgot-link">{{ t('app.forgotPassword') }}</RouterLink>
       </div>
 
       <!-- Submit -->
       <button type="submit" class="btn btn-primary btn-auth" :disabled="loading">
         <span v-if="loading" class="btn-spinner" aria-hidden="true"></span>
-        <template v-else><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Sign In</template>
+        <template v-else><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> {{ t('app.signIn') }}</template>
       </button>
     </form>
 
-    <!-- Demo accounts -->
-    <div class="demo-hint">
-      <span class="demo-hint-label">Demo access</span>
-      <div class="demo-chips">
-        <button
-          v-for="acc in demoAccounts"
-          :key="acc.email"
-          type="button"
-          class="demo-chip"
-          @click="fillDemo(acc)"
-          :title="`Sign in as ${acc.label}`"
-        >
-          {{ acc.label }}
-        </button>
-      </div>
-    </div>
-
     <!-- Register -->
     <div class="secondary-link">
-      Don't have an account? <a href="#" @click.prevent="onRegister">Register</a>
+      {{ t('auth.noAccount') }}
+      <RouterLink :to="{ path: '/register', query: redirectQuery }">{{ t('app.register') }}</RouterLink>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, ref, reactive } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useToast } from 'vue-toastification'
 import { useAuthStore, getDashboardRouteForRole } from '../../stores/authStore'
 import logo from '../../assets/logo.png'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 const toast = useToast()
+const { t } = useI18n()
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -118,30 +114,32 @@ const touched = reactive({ email: false, password: false })
 const loading = ref(false)
 const showPassword = ref(false)
 
-const demoAccounts = [
-  { label: 'Super Admin', email: 'superadmin@smart-hospital.com', password: 'superadmin123', role: 'Super Admin' },
-  { label: 'Admin', email: 'admin@smart-hospital.com', password: 'admin123', role: 'Admin' },
-  { label: 'Doctor', email: 'doctor@smart-hospital.com', password: 'doctor123', role: 'Doctor' },
-  { label: 'Nurse', email: 'nurse@smart-hospital.com', password: 'nurse123', role: 'Nurse' },
-  { label: 'Pharmacy', email: 'pharmacy@smart-hospital.com', password: 'pharmacy123', role: 'Pharmacy' },
-  { label: 'Reception', email: 'reception@smart-hospital.com', password: 'reception123', role: 'Receptionist' },
-  { label: 'Patient', email: 'patient@smart-hospital.com', password: 'patient123', role: 'Patient' },
-]
+const redirectTarget = computed(() => {
+  const r = route.query.redirect
+  return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : ''
+})
 
-const fillDemo = (acc) => {
-  form.email = acc.email
-  form.password = acc.password
-}
+const redirectQuery = computed(() => (redirectTarget.value ? { redirect: redirectTarget.value } : {}))
+
+const isBookingFlow = computed(
+  () => redirectTarget.value.includes('book-appointment') || redirectTarget.value.includes('appointments')
+)
+
+const noticeTitle = computed(() => (isBookingFlow.value ? t('auth.loginRequiredToBook') : t('auth.loginRequired')))
+
+const noticeMessage = computed(() =>
+  isBookingFlow.value ? t('auth.loginRequiredToBookMsg') : t('auth.loginRequiredMsg')
+)
 
 function validateField(field) {
   if (field === 'email') {
-    if (!form.email) errors.email = 'Email is required'
-    else if (!EMAIL_RE.test(form.email)) errors.email = 'Please enter a valid email address'
+    if (!form.email.trim()) errors.email = t('auth.emailRequired')
+    else if (!EMAIL_RE.test(form.email.trim())) errors.email = t('auth.emailInvalid')
     else errors.email = ''
   }
   if (field === 'password') {
-    if (!form.password) errors.password = 'Password is required'
-    else if (form.password.length < 6) errors.password = 'Password must be at least 6 characters'
+    if (!form.password) errors.password = t('auth.passwordRequired')
+    else if (form.password.length < 6) errors.password = t('auth.passwordMinLength')
     else errors.password = ''
   }
 }
@@ -169,20 +167,24 @@ async function handleLogin() {
 
   loading.value = true
   try {
-    const result = await authStore.login({ email: form.email.trim(), password: form.password })
+    const result = await authStore.login({
+      email: form.email.trim(),
+      password: form.password,
+    })
 
-    const redirectPath = getDashboardRouteForRole(result.user?.role)
-    toast.success('Login successful! Redirecting…')
+    const redirectPath = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
+      ? route.query.redirect
+      : getDashboardRouteForRole(result.user?.role)
+    toast.success(t('auth.loginSuccess'))
     setTimeout(() => router.push(redirectPath), 450)
-  } catch (e) {
-    toast.error(e.message || 'Invalid email or password. Please try again.')
+  } catch (error) {
+    const message = error?.status === 422 && error?.errors?.email
+      ? error.errors.email[0]
+      : error.message || t('auth.invalidCredentials')
+    toast.error(message)
   } finally {
     loading.value = false
   }
-}
-
-function onRegister() {
-  router.push('/register')
 }
 </script>
 
@@ -214,7 +216,7 @@ function onRegister() {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.16);
+  box-shadow: 0 8px 20px rgba(2, 132, 199, 0.16);
   overflow: hidden;
   margin-bottom: 0.35rem;
 }
@@ -242,6 +244,40 @@ function onRegister() {
   font-size: 13px;
   font-weight: 400;
   color: var(--text-muted);
+}
+
+/* ── Login required notice ── */
+.auth-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  background: var(--warning-soft);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  margin-bottom: 1.1rem;
+  line-height: 1.45;
+}
+
+.auth-notice i {
+  font-size: 1.05rem;
+  color: var(--warning);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.auth-notice__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.auth-notice__body strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--warning-dark);
 }
 
 /* ── Floating label form ── */
@@ -395,6 +431,10 @@ function onRegister() {
   border-color: var(--primary);
 }
 
+.dark .remember-input {
+  background: var(--gray-50);
+}
+
 .remember-label {
   font-size: 14px;
   font-weight: 400;
@@ -421,47 +461,6 @@ function onRegister() {
   height: 44px;
   font-size: 14.5px;
   border-radius: 10px;
-}
-
-/* ── Demo hint ── */
-.demo-hint {
-  margin-top: 1.25rem;
-  padding-top: 1rem;
-  border-top: 1px dashed var(--border);
-}
-
-.demo-hint-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--text-muted);
-  margin-bottom: 0.5rem;
-}
-
-.demo-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.demo-chip {
-  border: 1px solid var(--border);
-  background: var(--gray-50);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 4px 10px;
-  border-radius: 50px;
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.demo-chip:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-  background: var(--primary-soft);
 }
 
 /* ── Secondary link ── */

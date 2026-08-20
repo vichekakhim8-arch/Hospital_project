@@ -57,7 +57,7 @@ defineProps({
   display: grid;
   place-items: center;
   color: #fff;
-  background: linear-gradient(135deg, #14b8a6, #0f766e);
+  background: linear-gradient(135deg, #0d9488, #0f766e);
   font-weight: 800;
 }
 

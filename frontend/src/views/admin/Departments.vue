@@ -13,12 +13,14 @@
       </template>
     </PageHeader>
 
-    <!-- Stat strip -->
-    <DraggableStatGrid :cards="metricCards" storage-key="admin-departments-card-order" />
+    <DraggableStatGrid v-if="!loading && !error" :cards="metricCards" storage-key="admin-departments-card-order" />
 
-    <!-- Toolbar -->
     <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search by name or code…" label="Search departments" />
+      <SearchInput v-model="search" placeholder="Search by name or head…" label="Search departments" />
+      <select class="form-select" v-model="filterHead" aria-label="Filter by department head" @change="currentPage = 1">
+        <option value="">All Heads</option>
+        <option v-for="h in headOptions" :key="h" :value="h">{{ h }}</option>
+      </select>
       <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
         <i class="bi bi-x-circle" aria-hidden="true"></i>
         Clear Filters
@@ -27,33 +29,42 @@
     </div>
 
     <div class="card view-fade">
-      <template v-if="view === 'table'">
-        <LoadingState v-if="loading" text="Loading departments…" :rows="4" />
-        <div v-else class="table-wrap">
+      <LoadingState v-if="loading" :rows="5" />
+      <ErrorState v-else-if="error" :message="error" @retry="fetchDepartments" />
+
+      <template v-else-if="view === 'table'">
+        <div v-if="pagedDepartments.length" class="table-wrap">
           <table class="data-table responsive">
             <thead>
               <tr>
                 <th>Department</th>
-                <th>Code</th>
                 <th class="text-right">Doctors</th>
-                <th>Status</th>
+                <th class="text-right">Nurses</th>
+                <th class="text-right">Beds</th>
+                <th>Occupancy</th>
                 <th class="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="d in departments" :key="d.id">
+              <tr v-for="d in pagedDepartments" :key="d.id ?? d.name">
                 <td data-label="Department">
                   <div class="cell-user">
-                    <div class="avatar sm" :style="{ background: d.color || 'var(--primary)' }"><i :class="d.icon || 'bi bi-building'" aria-hidden="true"></i></div>
+                    <div class="avatar sm" :style="{ background: d.color }"><i :class="d.icon" aria-hidden="true"></i></div>
                     <div>
-                      <div class="name">{{ d.name }}</div>
-                      <div class="meta">{{ d.description }}</div>
+                      <div class="name">{{ d.name || '–' }}</div>
+                      <div class="meta">{{ d.head || '–' }}</div>
                     </div>
                   </div>
                 </td>
-                <td data-label="Code"><span class="muted">{{ d.code || '—' }}</span></td>
-                <td data-label="Doctors" class="text-right">{{ d.doctors_count }}</td>
-                <td data-label="Status"><StatusBadge :status="statusLabel(d.status)" /></td>
+                <td data-label="Doctors" class="text-right">{{ d.doctors ?? '–' }}</td>
+                <td data-label="Nurses" class="text-right">{{ d.nurses ?? '–' }}</td>
+                <td data-label="Beds" class="text-right">{{ d.beds ?? '–' }}</td>
+                <td data-label="Occupancy">
+                  <div class="occ-cell">
+                    <div class="dept-bar-track"><div class="dept-bar" :style="{ width: Math.min(100, toNumber(d.occupancy)) + '%', background: d.color }"></div></div>
+                    <span class="muted">{{ toNumber(d.occupancy) }}%</span>
+                  </div>
+                </td>
                 <td data-label="Actions">
                   <div class="row-actions justify-end">
                     <IconButton icon="bi bi-eye" label="View department" @click="openView(d)" />
@@ -62,93 +73,104 @@
                   </div>
                 </td>
               </tr>
-              <tr v-if="departments.length === 0">
-                <td colspan="5">
-                  <EmptyState icon="bi bi-building" title="No departments found" message="Add a department to get started.">
-                    <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Department</button>
-                  </EmptyState>
-                </td>
-              </tr>
             </tbody>
           </table>
         </div>
+        <div v-else class="card-pad">
+          <EmptyState icon="bi bi-building" title="No departments found" message="Add a department to get started.">
+            <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Department</button>
+          </EmptyState>
+        </div>
       </template>
 
-      <div v-else class="card-pad">
-        <div class="list-grid">
-          <div class="card card-hover card-pad" v-for="d in departments" :key="d.id">
-            <div class="flex items-center gap-3 dept-head">
-              <div class="dept-icon" :style="{ background: d.color || 'var(--primary)' }"><i :class="d.icon || 'bi bi-building'" aria-hidden="true"></i></div>
-              <div class="dept-id">
-                <div class="dept-name">{{ d.name }}</div>
-                <div class="muted dept-meta">{{ d.code || '—' }}</div>
+      <template v-else>
+        <div v-if="pagedDepartments.length" class="card-pad">
+          <div class="list-grid">
+            <div class="card card-hover card-pad" v-for="d in pagedDepartments" :key="d.id ?? d.name">
+              <div class="flex items-center gap-3 dept-head">
+                <div class="dept-icon" :style="{ background: d.color }"><i :class="d.icon" aria-hidden="true"></i></div>
+                <div class="dept-id">
+                  <div class="dept-name">{{ d.name || '–' }}</div>
+                  <div class="muted dept-meta">{{ d.head || '–' }}</div>
+                </div>
               </div>
-              <StatusBadge :status="statusLabel(d.status)" style="margin-left: auto" />
-            </div>
 
-            <p class="muted" style="font-size: 13px; margin: 0 0 0.85rem">{{ d.description || 'No description.' }}</p>
-
-            <div class="dept-stats">
-              <div class="dept-stat">
-                <span class="muted">Doctors</span>
-                <strong>{{ d.doctors_count }}</strong>
+              <div class="dept-stats">
+                <div class="dept-stat">
+                  <span class="muted">Doctors</span>
+                  <strong>{{ d.doctors ?? '–' }}</strong>
+                </div>
+                <div class="dept-stat">
+                  <span class="muted">Nurses</span>
+                  <strong>{{ d.nurses ?? '–' }}</strong>
+                </div>
+                <div class="dept-stat">
+                  <span class="muted">Beds</span>
+                  <strong>{{ d.beds ?? '–' }}</strong>
+                </div>
               </div>
-            </div>
 
-            <div class="row-actions mt-3">
-              <IconButton icon="bi bi-eye" label="View department" @click="openView(d)" />
-              <IconButton icon="bi bi-pencil" label="Edit department" @click="openForm(d)" />
-              <IconButton icon="bi bi-trash" label="Delete department" tone="danger" @click="openDelete(d)" />
+              <div class="flex items-center justify-between dept-occ">
+                <span class="muted">Occupancy</span>
+                <span class="strong">{{ toNumber(d.occupancy) }}%</span>
+              </div>
+              <div class="dept-bar-track">
+                <div class="dept-bar" :style="{ width: Math.min(100, toNumber(d.occupancy)) + '%', background: d.color }"></div>
+              </div>
+
+              <div class="row-actions mt-3">
+                <IconButton icon="bi bi-eye" label="View department" @click="openView(d)" />
+                <IconButton icon="bi bi-pencil" label="Edit department" @click="openForm(d)" />
+                <IconButton icon="bi bi-trash" label="Delete department" tone="danger" @click="openDelete(d)" />
+              </div>
             </div>
           </div>
         </div>
-        <EmptyState v-if="departments.length === 0" icon="bi bi-building" title="No departments found" message="Add a department to get started.">
-          <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Department</button>
-        </EmptyState>
-      </div>
+        <div v-else class="card-pad">
+          <EmptyState icon="bi bi-building" title="No departments found" message="Add a department to get started.">
+            <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Department</button>
+          </EmptyState>
+        </div>
+      </template>
 
-      <div v-if="pagination.last_page > 1" class="card-pad flex items-center table-footer">
-        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ pagination.total }} departments</span>
-        <AppPagination :current-page="pagination.current_page" :total-pages="pagination.last_page" @change="goPage" />
+      <div v-if="!loading && !error && totalPages > 1" class="card-pad flex items-center table-footer">
+        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} departments</span>
+        <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
       </div>
     </div>
 
-    <!-- Add / Edit modal -->
     <AppModal v-model="showForm" :title="editing ? 'Edit Department' : 'New Department'">
+      <div v-if="errors.form" class="alert alert-danger">
+        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        {{ errors.form }}
+      </div>
       <form @submit.prevent="saveDepartment" novalidate>
         <div class="form-group">
           <label class="form-label" for="d-name">Department name</label>
           <input id="d-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" placeholder="e.g. Cardiology" />
           <div v-if="errors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.name }}</div>
         </div>
-        <div class="grid grid-2">
+        <div class="form-group">
+          <label class="form-label" for="d-head">Department head</label>
+          <input id="d-head" class="form-control" v-model="form.head" placeholder="e.g. Dr. John Doe" />
+        </div>
+        <div class="grid grid-3">
           <div class="form-group">
-            <label class="form-label" for="d-code">Code</label>
-            <input id="d-code" class="form-control" v-model="form.code" placeholder="e.g. CARD" />
+            <label class="form-label" for="d-doctors">Doctors</label>
+            <input id="d-doctors" class="form-control" type="number" min="0" v-model.number="form.doctors" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="d-status">Status</label>
-            <select id="d-status" class="form-control form-select" v-model="form.status">
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
+            <label class="form-label" for="d-nurses">Nurses</label>
+            <input id="d-nurses" class="form-control" type="number" min="0" v-model.number="form.nurses" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="d-beds">Beds</label>
+            <input id="d-beds" class="form-control" type="number" min="0" v-model.number="form.beds" />
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="d-desc">Description</label>
-          <textarea id="d-desc" class="form-control" rows="2" v-model="form.description" placeholder="What this department does…"></textarea>
-        </div>
-        <div class="grid grid-2">
-          <div class="form-group">
-            <label class="form-label" for="d-icon">Icon</label>
-            <select id="d-icon" class="form-control form-select" v-model="form.icon">
-              <option v-for="i in iconPalette" :key="i" :value="i">{{ i }}</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="d-color">Color</label>
-            <input id="d-color" class="form-control" type="color" v-model="form.color" style="padding: 2px; height: 42px" />
-          </div>
+          <label class="form-label" for="d-occupancy">Occupancy (%)</label>
+          <input id="d-occupancy" class="form-control" type="number" min="0" max="100" v-model.number="form.occupancy" />
         </div>
       </form>
 
@@ -162,46 +184,59 @@
       </template>
     </AppModal>
 
-    <!-- View modal -->
     <AppModal v-model="showView" :title="viewing ? viewing.name : 'Department'">
       <div v-if="viewing" class="dept-view">
         <div class="flex items-center gap-3" style="margin-bottom: 1rem">
-          <div class="dept-icon" :style="{ background: viewing.color || 'var(--primary)' }"><i :class="viewing.icon || 'bi bi-building'" aria-hidden="true"></i></div>
+          <div class="dept-icon" :style="{ background: viewing.color }"><i :class="viewing.icon" aria-hidden="true"></i></div>
           <div>
-            <div class="strong" style="font-size: 16px">{{ viewing.name }}</div>
-            <div class="muted" style="font-size: 13px">{{ viewing.code || '—' }}</div>
+            <div class="strong" style="font-size: 16px">{{ viewing.name || '–' }}</div>
+            <div class="muted" style="font-size: 13px">{{ viewing.head || '–' }}</div>
           </div>
-          <StatusBadge :status="statusLabel(viewing.status)" style="margin-left: auto" />
         </div>
         <div class="divider"></div>
         <div class="dept-view-grid">
           <div class="dept-view-field">
             <span class="dept-view-label">Doctors</span>
-            <span class="dept-view-value">{{ viewing.doctors_count }}</span>
+            <span class="dept-view-value">{{ viewing.doctors ?? '–' }}</span>
           </div>
           <div class="dept-view-field">
-            <span class="dept-view-label">Description</span>
-            <span class="dept-view-value">{{ viewing.description || '—' }}</span>
+            <span class="dept-view-label">Nurses</span>
+            <span class="dept-view-value">{{ viewing.nurses ?? '–' }}</span>
           </div>
+          <div class="dept-view-field">
+            <span class="dept-view-label">Beds</span>
+            <span class="dept-view-value">{{ viewing.beds ?? '–' }}</span>
+          </div>
+          <div class="dept-view-field">
+            <span class="dept-view-label">Occupancy</span>
+            <span class="dept-view-value">{{ toNumber(viewing.occupancy) }}%</span>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="flex items-center justify-between">
+          <span class="muted" style="font-size: 13px">Capacity usage</span>
+          <span class="strong" style="font-size: 13px">{{ toNumber(viewing.occupancy) }}%</span>
+        </div>
+        <div class="dept-bar-track" style="margin-top: 0.4rem">
+          <div class="dept-bar" :style="{ width: Math.min(100, toNumber(viewing.occupancy)) + '%', background: viewing.color }"></div>
         </div>
       </div>
     </AppModal>
 
-    <!-- Delete confirmation -->
     <ConfirmDialog
       v-model="showDelete"
       title="Delete department?"
       :message="`This will permanently delete ${deleteTarget?.name || 'this department'} and its configuration. This action cannot be undone.`"
       confirm-text="Delete"
+      :loading="deleting"
       @confirm="confirmDelete"
     />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useToast } from 'vue-toastification'
-import { departmentService } from '../../services/departmentService'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import IconButton from '../../components/common/IconButton.vue'
@@ -210,32 +245,34 @@ import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import ViewToggle from '../../components/common/ViewToggle.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
 import AppPagination from '../../components/common/AppPagination.vue'
-import LoadingState from '../../components/common/LoadingState.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
-import StatusBadge from '../../components/common/StatusBadge.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
+import { toNumber } from '../../utils/formatters.js'
+import { mapServerErrors } from '../../utils/validators.js'
+import {
+  getDepartments,
+  createDepartment,
+  updateDepartment,
+  deleteDepartment,
+} from '../../services/departmentService'
 
 const toast = useToast()
 
-const statusLabel = (s) => {
-  const str = String(s || '').trim()
-  if (!str) return str
-  return str
-    .split(/[\s_-]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-}
-
 const iconPalette = ['bi bi-heart-pulse', 'bi bi-brain', 'bi bi-bandaid', 'bi bi-emoji-smile', 'bi bi-image', 'bi bi-capsule-pill', 'bi bi-droplet-half', 'bi bi-brightness-high', 'bi bi-eye']
+const colorPalette = ['#0284c7', '#0d9488', '#16a34a', '#f59e0b', '#dc2626', '#38bdf8', '#7c3aed', '#64748b', '#94a3b8']
 
 const view = ref('table')
 const search = ref('')
+const filterHead = ref('')
+
 const currentPage = ref(1)
+const perPage = 8
 
-const departments = ref([])
-const pagination = ref({ current_page: 1, last_page: 1, per_page: 20, total: 0 })
 const loading = ref(false)
-
 const saving = ref(false)
+const deleting = ref(false)
+const error = ref('')
 const showForm = ref(false)
 const showView = ref(false)
 const showDelete = ref(false)
@@ -244,18 +281,41 @@ const viewing = ref(null)
 const deleteTarget = ref(null)
 const errors = ref({})
 
-const PER_PAGE = 20
+const departments = ref([])
+
+const decorate = (list) =>
+  list.map((d, i) => ({
+    ...d,
+    icon: d.icon || iconPalette[i % iconPalette.length],
+    color: d.color || colorPalette[i % colorPalette.length],
+  }))
 
 const form = ref(blankForm())
 
 function blankForm() {
-  return { name: '', code: '', description: '', icon: iconPalette[0], color: '#2a7de1', status: 'active' }
+  return { name: '', head: '', doctors: 0, nurses: 0, beds: 0, occupancy: 0 }
+}
+
+const entityId = (d) => d?.id ?? d?.name
+
+async function fetchDepartments() {
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await getDepartments()
+    const list = res?.data ?? res?.items ?? res ?? []
+    departments.value = decorate(Array.isArray(list) ? list : [])
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
 }
 
 function openForm(d) {
-  editing.value = d ? d.id : null
+  editing.value = d ? entityId(d) : null
   form.value = d
-    ? { name: d.name, code: d.code || '', description: d.description || '', icon: d.icon || iconPalette[0], color: d.color || '#2a7de1', status: d.status || 'active' }
+    ? { name: d.name, head: d.head, doctors: d.doctors, nurses: d.nurses, beds: d.beds, occupancy: d.occupancy }
     : blankForm()
   errors.value = {}
   showForm.value = true
@@ -268,31 +328,41 @@ function validate() {
   return Object.keys(errs).length === 0
 }
 
+function payload() {
+  const f = form.value
+  return {
+    name: f.name,
+    head: f.head,
+    doctors: f.doctors,
+    nurses: f.nurses,
+    beds: f.beds,
+    occupancy: f.occupancy,
+  }
+}
+
 async function saveDepartment() {
   if (saving.value) return
   if (!validate()) return
   saving.value = true
+  errors.value = {}
   try {
-    const payload = {
-      name: form.value.name,
-      code: form.value.code,
-      description: form.value.description,
-      icon: form.value.icon,
-      color: form.value.color,
-      status: form.value.status,
-    }
     if (editing.value) {
-      await departmentService.updateDepartment(editing.value, payload)
+      await updateDepartment(editing.value, payload())
       toast.success('Department updated successfully')
     } else {
-      await departmentService.createDepartment(payload)
+      await createDepartment(payload())
       toast.success('Department added successfully')
     }
     showForm.value = false
     currentPage.value = 1
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    await fetchDepartments()
+  } catch (e) {
+    if (e.status === 422 && e.errors) {
+      errors.value = mapServerErrors(e.errors)
+    } else {
+      errors.value = { form: e.message }
+      toast.error(e.message)
+    }
   } finally {
     saving.value = false
   }
@@ -309,14 +379,18 @@ function openDelete(d) {
 }
 
 async function confirmDelete() {
+  if (!deleteTarget.value) return
+  deleting.value = true
   try {
-    await departmentService.deleteDepartment(deleteTarget.value.id)
+    await deleteDepartment(entityId(deleteTarget.value))
     toast.success(`Department ${deleteTarget.value.name} deleted`)
     showDelete.value = false
     deleteTarget.value = null
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    await fetchDepartments()
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -324,69 +398,74 @@ const handleExport = () => {
   toast.info('Department export is being prepared…')
 }
 
+const headOptions = computed(() => [...new Set(departments.value.map((d) => d.head).filter(Boolean))])
+
 const resetFilters = () => {
   search.value = ''
+  filterHead.value = ''
   currentPage.value = 1
 }
 
-const hasActiveFilters = computed(() => Boolean(search.value))
+const hasActiveFilters = computed(() => Boolean(search.value || filterHead.value))
 
-const load = async () => {
-  loading.value = true
-  try {
-    const res = await departmentService.getDepartments({ search: search.value, page: currentPage.value, per_page: PER_PAGE })
-    const data = res?.data ?? res ?? {}
-    departments.value = data.data || []
-    pagination.value = {
-      current_page: data.current_page || 1,
-      last_page: data.last_page || 1,
-      per_page: data.per_page || PER_PAGE,
-      total: data.total || 0,
-    }
-  } catch (error) {
-    toast.error(error.message)
-  } finally {
-    loading.value = false
-  }
-}
+const filtered = computed(() =>
+  departments.value.filter((d) => {
+    const q = search.value.toLowerCase()
+    const name = String(d.name || '')
+    const head = String(d.head || '')
+    const matchSearch = !q || name.toLowerCase().includes(q) || head.toLowerCase().includes(q)
+    const matchHead = !filterHead.value || d.head === filterHead.value
+    return matchSearch && matchHead
+  })
+)
 
-function goPage(page) {
-  currentPage.value = page
-  load()
-}
-
-let searchTimer = null
-watch(search, () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    currentPage.value = 1
-    load()
-  }, 300)
-})
-
-onMounted(load)
-
-const start = computed(() => (pagination.value.total === 0 ? 0 : (pagination.value.current_page - 1) * pagination.value.per_page + 1))
-const end = computed(() => Math.min(pagination.value.current_page * pagination.value.per_page, pagination.value.total))
-
-const totalDoctors = computed(() => departments.value.reduce((sum, d) => sum + (d.doctors_count || 0), 0))
-const activeCount = computed(() => departments.value.filter((d) => String(d.status || '').toLowerCase() === 'active').length)
+const totalStaff = computed(() => departments.value.reduce((sum, d) => sum + toNumber(d.doctors) + toNumber(d.nurses), 0))
+const totalBeds = computed(() => departments.value.reduce((sum, d) => sum + toNumber(d.beds), 0))
+const avgOccupancy = computed(() =>
+  departments.value.length ? Math.round(departments.value.reduce((sum, d) => sum + toNumber(d.occupancy), 0) / departments.value.length) : 0
+)
 
 const metricCards = computed(() => [
-  { id: 'departments', label: 'Departments', value: pagination.value.total, icon: 'bi bi-building', color: 'var(--primary)' },
-  { id: 'doctors', label: 'Doctors', value: totalDoctors.value, icon: 'bi bi-person-badge', color: 'var(--success)' },
-  { id: 'active', label: 'Active', value: activeCount.value, icon: 'bi bi-check2-circle', color: 'var(--warning)' },
+  { id: 'departments', label: 'Departments', value: departments.value.length, icon: 'bi bi-building', color: 'var(--primary)' },
+  { id: 'staff-members', label: 'Staff Members', value: totalStaff.value, icon: 'bi bi-people', color: 'var(--success)' },
+  { id: 'total-beds', label: 'Total Beds', value: totalBeds.value, icon: 'bi bi-door-closed', color: 'var(--warning)' },
+  { id: 'avg-occupancy', label: 'Avg. Occupancy', value: `${avgOccupancy.value}%`, icon: 'bi bi-activity', color: 'var(--teal)' },
 ])
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
+const start = computed(() => (currentPage.value - 1) * perPage + 1)
+const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
+const pagedDepartments = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
+
+watch([search, filterHead], () => {
+  currentPage.value = 1
+})
+
+onMounted(fetchDepartments)
 </script>
 
 <style scoped>
+.occ-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 150px;
+}
+
+.occ-cell .dept-bar-track {
+  flex: 1;
+}
+
+.alert-danger {
+  margin-bottom: 1rem;
+}
+
 .dept-head {
   margin-bottom: 1rem;
 }
 
 .dept-id {
   min-width: 0;
-  flex: 1;
 }
 
 .dept-name {
@@ -443,7 +522,24 @@ const metricCards = computed(() => [
   color: var(--text-strong);
 }
 
-/* View modal */
+.dept-occ {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 12.5px;
+}
+
+.dept-bar-track {
+  height: 7px;
+  background: var(--gray-200);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.dept-bar {
+  height: 100%;
+  border-radius: 10px;
+  transition: width 0.6s ease;
+}
+
 .dept-view-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

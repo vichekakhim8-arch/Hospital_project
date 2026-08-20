@@ -1,86 +1,69 @@
 import api from './api'
 
-const BASE = '/admin'
-
 export const getPatients = async (params = {}) => {
-  const response = await api.get(`${BASE}/patients`, { params })
-  return response.data
+  return api.get('/patients', { params })
 }
 
 export const getPatient = async (id) => {
-  const response = await api.get(`${BASE}/patients/${id}`)
-  return response.data
+  return api.get(`/patients/${id}`)
 }
 
 export const createPatient = async (payload) => {
-  const response = await api.post(`${BASE}/patients`, payload)
-  return response.data
+  return api.post('/patients', payload)
 }
 
 export const updatePatient = async (id, payload) => {
-  const response = await api.put(`${BASE}/patients/${id}`, payload)
-  return response.data
+  return api.put(`/patients/${id}`, payload)
 }
 
 export const deletePatient = async (id) => {
-  const response = await api.delete(`${BASE}/patients/${id}`)
-  return response.data
+  return api.delete(`/patients/${id}`)
 }
 
-export const getPatientProfile = async () => {
-  const response = await api.get('/patient/profile')
-  return response.data
+export const getPatientHistory = async (id, params = {}) => {
+  return api.get(`/patients/${id}/history`, { params })
 }
 
-export const updatePatientProfile = async (payload) => {
-  const response = await api.put('/patient/profile', payload)
-  return response.data
+export const getPatientAppointments = async (id, params = {}) => {
+  return api.get(`/patients/${id}/appointments`, { params })
 }
 
 export const getMyAppointments = async (params = {}) => {
-  const response = await api.get('/patient/appointments', { params })
-  return response.data
+  return api.get('/patient/appointments', { params })
 }
 
-export const getMyHistory = async () => {
-  const response = await api.get('/patient/history')
-  return response.data
+export const getMyBilling = async (params = {}) => {
+  return api.get('/patient/billing', { params })
 }
 
-export const getMyPrescriptions = async () => {
-  const response = await api.get('/patient/prescriptions')
-  return response.data
+export const getMyLabResults = async (params = {}) => {
+  return api.get('/patient/lab-results', { params })
 }
 
-export const getMyLabResults = async () => {
-  const response = await api.get('/patient/lab-results')
-  return response.data
+export const getMyHistory = async (params = {}) => {
+  return api.get('/patient/history', { params })
 }
 
-export const getMyBilling = async () => {
-  const response = await api.get('/patient/billing')
-  return response.data
+export const getMyPrescriptions = async (params = {}) => {
+  return api.get('/patient/prescriptions', { params })
 }
 
-export const getMyQueue = async () => {
-  const response = await api.get('/patient/queue')
-  return response.data
+export const getMyQueue = async (params = {}) => {
+  return api.get('/patient/queue', { params })
 }
 
-export const patientService = {
+export default {
   getPatients,
   getPatient,
   createPatient,
   updatePatient,
   deletePatient,
-  getPatientProfile,
-  updatePatientProfile,
+  getPatientHistory,
+  getPatientAppointments,
   getMyAppointments,
+  getMyBilling,
+  getMyLabResults,
   getMyHistory,
   getMyPrescriptions,
-  getMyLabResults,
-  getMyBilling,
   getMyQueue,
 }
-
-export default patientService

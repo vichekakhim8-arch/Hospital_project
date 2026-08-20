@@ -1,10 +1,14 @@
 <template>
   <div class="page">
-    <PageHeader title="Medical Reports" subtitle="Clinical outcomes and patient activity analytics.">
+    <PageHeader title="Medical Reports" subtitle="Clinical outcomes and department performance analytics.">
       <template #actions>
-        <button class="btn btn-outline" type="button" @click="loadData">
-          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-          Refresh
+        <button class="btn btn-outline" type="button" @click="handleFilter">
+          <i class="bi bi-filter" aria-hidden="true"></i>
+          Filter
+        </button>
+        <button class="btn btn-primary" type="button" @click="handleExport">
+          <i class="bi bi-download" aria-hidden="true"></i>
+          Export
         </button>
       </template>
     </PageHeader>
@@ -14,33 +18,31 @@
     <div class="split-2">
       <div class="card card-pad">
         <div class="card-head compact">
-          <h3>Appointment Status</h3>
-          <span class="badge badge-success">Live</span>
+          <h3>Clinical Outcomes</h3>
+          <span class="badge badge-success">Stable</span>
         </div>
         <div class="list">
-          <div class="list-row" v-for="row in statusRows" :key="row.name">
-            <span>{{ row.name }}</span>
-            <div class="progress"><span :style="{ width: row.pct + '%', background: row.color }"></span></div>
-            <strong>{{ row.count }}</strong>
+          <div class="list-row" v-for="row in outcomes" :key="row.label">
+            <span>{{ row.label }}</span>
+            <div class="progress"><span :style="{ width: row.value + '%', background: row.color }"></span></div>
+            <strong>{{ row.value }}%</strong>
           </div>
-          <EmptyState v-if="statusRows.length === 0" icon="bi bi-clipboard-data" title="No data yet" message="Appointment statistics appear once patients book visits." />
         </div>
       </div>
 
       <div class="card card-pad">
         <div class="card-head compact">
-          <h3>Recent Patients</h3>
-          <span class="badge badge-info">Latest registrations</span>
+          <h3>Top Departments</h3>
+          <span class="badge badge-info">Live</span>
         </div>
         <div class="dept-list">
-          <div class="dept-item" v-for="p in recentPatients" :key="p.id">
+          <div class="dept-item" v-for="dept in departments" :key="dept.name">
             <div class="dept-head">
-              <span>{{ p.name }}</span>
-              <span class="badge" :class="patientStatusClass(p.status)">{{ patientStatusLabel(p.status) }}</span>
+              <span>{{ dept.name }}</span>
+              <strong>{{ dept.score }}%</strong>
             </div>
-            <div class="muted">{{ p.patient_number || `#${p.id}` }}</div>
+            <div class="progress"><span :style="{ width: dept.score + '%', background: dept.color }"></span></div>
           </div>
-          <EmptyState v-if="recentPatients.length === 0" icon="bi bi-people" title="No patients yet" message="Patients appear once they register." />
         </div>
       </div>
     </div>
@@ -48,69 +50,51 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useToast } from 'vue-toastification'
-import { reportService } from '../../services/reportService'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
-import EmptyState from '../../components/common/EmptyState.vue'
-import { formatCurrency } from '../../utils/formatters.js'
 
 const toast = useToast()
 
-const summary = ref(null)
+const summary = ref([
+  { label: 'Patients Treated', value: '2,480', icon: 'bi bi-people-fill', color: 'var(--primary)' },
+  { label: 'Readmission', value: '4.8%', icon: 'bi bi-arrow-repeat', color: 'var(--warning)' },
+  { label: 'Average Recovery', value: '5.2 days', icon: 'bi bi-clock-history', color: 'var(--success)' },
+  { label: 'Surgery Success', value: '97.1%', icon: 'bi bi-check2-circle', color: 'var(--teal)' },
+])
 
-const STATUS_COLORS = {
-  pending: 'var(--warning)',
-  confirmed: 'var(--primary)',
-  completed: 'var(--success)',
-  cancelled: 'var(--danger)',
-}
-
-const metricCards = computed(() => {
-  const s = summary.value || {}
-  return [
-    { id: 'patients-treated', label: 'Total Patients', value: String(s.total_patients ?? 0), icon: 'bi bi-people-fill', color: 'var(--primary)' },
-    { id: 'doctors', label: 'Active Doctors', value: String(s.total_doctors ?? 0), icon: 'bi bi-person-heart', color: 'var(--success)' },
-    { id: 'today-appointments', label: "Today's Appointments", value: String(s.today_appointments ?? 0), icon: 'bi bi-calendar-check', color: 'var(--warning)' },
-    { id: 'revenue', label: 'Revenue', value: formatCurrency(s.revenue ?? 0), icon: 'bi bi-cash', color: 'var(--purple)' },
-  ]
-})
-
-const statusRows = computed(() => {
-  const byStatus = summary.value?.appointments_by_status || {}
-  const rows = Object.entries(byStatus).map(([name, count]) => ({
-    name: String(name).charAt(0).toUpperCase() + String(name).slice(1),
-    count: Number(count),
-    color: STATUS_COLORS[name] || 'var(--primary)',
+const metricCards = computed(() =>
+  summary.value.map((item) => ({
+    id: item.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+    label: item.label,
+    value: item.value,
+    icon: item.icon,
+    color: item.color,
   }))
-  const max = Math.max(1, ...rows.map((r) => r.count))
-  rows.forEach((r) => {
-    r.pct = Math.round((r.count / max) * 100)
-  })
-  return rows.sort((a, b) => b.count - a.count)
-})
+)
 
-const recentPatients = computed(() => summary.value?.recent_patients || [])
+const outcomes = ref([
+  { label: 'Recovery Rate', value: 94, color: 'var(--primary)' },
+  { label: 'Medication Adherence', value: 88, color: 'var(--success)' },
+  { label: 'Follow-up Completion', value: 80, color: 'var(--warning)' },
+  { label: 'Patient Safety', value: 96, color: 'var(--teal)' },
+])
 
-function patientStatusLabel(status) {
-  return String(status || 'active')
+const departments = ref([
+  { name: 'Cardiology', score: 94, color: 'var(--primary)' },
+  { name: 'Neurology', score: 88, color: 'var(--success)' },
+  { name: 'Pediatrics', score: 90, color: 'var(--warning)' },
+  { name: 'Orthopedics', score: 82, color: 'var(--teal)' },
+])
+
+const handleExport = () => {
+  toast.info('Medical report export is being prepared…')
 }
 
-function patientStatusClass(status) {
-  return String(status || '').toLowerCase() === 'active' ? 'badge-success' : 'badge-muted'
+const handleFilter = () => {
+  toast.info('Filter options are opening\u2026')
 }
-
-async function loadData() {
-  try {
-    const res = await reportService.getSummary()
-    summary.value = res?.data ?? res ?? null
-  } catch (e) {
-    toast.error(e.message)
-  }
-}
-
-onMounted(loadData)
 </script>
 
 <style scoped>
@@ -144,20 +128,16 @@ onMounted(loadData)
   border-radius: inherit;
 }
 
-.dept-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding-bottom: 0.6rem;
-  border-bottom: 1px solid var(--border);
-}
-.dept-item:last-of-type { border-bottom: none; padding-bottom: 0; }
-
 .dept-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
   font-size: 13.5px;
+}
+
+.dept-head strong {
+  font-size: 13px;
+  color: var(--text-strong);
 }
 </style>

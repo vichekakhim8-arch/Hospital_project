@@ -1,85 +1,72 @@
 <template>
   <div class="page">
-    <PageHeader title="Categories" subtitle="Organize medicines into clear therapeutic groups.">
+    <PageHeader :title="t('pharmacy.categories.title')" :subtitle="t('pharmacy.categories.subtitle')">
       <template #actions>
-        <button class="btn btn-primary" type="button" @click="openForm()"><i class="bi bi-plus-circle" aria-hidden="true"></i> New Category</button>
+        <button class="btn btn-primary" type="button" @click="openForm()"><i class="bi bi-plus-circle" aria-hidden="true"></i> {{ t('pharmacy.categories.newCategory') }}</button>
       </template>
     </PageHeader>
 
-    <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search categories…" label="Search categories" @update:model-value="onFilterChange" />
-      <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
-        <i class="bi bi-x-circle" aria-hidden="true"></i>
-        Clear Filters
+    <LoadingState v-if="loading" :rows="5" />
+    <ErrorState v-else-if="error" :message="error" @retry="fetchAll" />
+    <EmptyState v-else-if="!categories.length" icon="bi bi-tags" :title="t('pharmacy.categories.title')" message="Create your first category to organize medicines.">
+      <button class="btn btn-outline btn-sm" type="button" @click="openForm()">{{ t('pharmacy.categories.addCategory') }}</button>
+    </EmptyState>
+
+    <div v-else class="cat-grid">
+      <div v-for="c in categories" :key="c.id" class="cat-card card card-hover">
+        <div class="cat-top">
+          <div class="cat-ic" :style="{background:c.color || 'var(--primary)'}"><i class="bi" :class="c.icon || 'bi-tag'" aria-hidden="true"></i></div>
+          <div class="row-actions">
+            <IconButton icon="bi bi-pencil" :label="t('pharmacy.categories.editCategory')" @click="openForm(c)" />
+            <IconButton icon="bi bi-trash" :label="t('pharmacy.categories.deleteCategory')" tone="danger" @click="remove(c)" />
+          </div>
+        </div>
+        <h3 class="cat-name">{{ c.name }}</h3>
+        <div class="cat-count">{{ t('pharmacy.categories.medicinesCount', { count: count(c.id) }) }}</div>
+        <div class="cat-bar"><span :style="{width: pct(c.id) + '%', background:c.color || 'var(--primary)'}" aria-hidden="true"></span></div>
+        <div class="cat-meta">{{ t('pharmacy.categories.stockValue') }} <strong>{{ value(c.id) }}</strong></div>
+      </div>
+      <button class="cat-add card" type="button" @click="openForm()">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+        <span>{{ t('pharmacy.categories.addCategory') }}</span>
       </button>
     </div>
 
-    <LoadingState v-if="store.loading" text="Loading categories…" />
-
-    <template v-else>
-      <div class="cat-grid">
-        <div v-for="c in store.categories" :key="c.id" class="cat-card card card-hover">
-          <div class="cat-top">
-            <div class="cat-ic" :style="{ background: palette(c.id) }"><i class="bi bi-tags" aria-hidden="true"></i></div>
-            <div class="row-actions">
-              <IconButton icon="bi bi-pencil" label="Edit category" @click="openForm(c)" />
-              <IconButton icon="bi bi-trash" label="Delete category" tone="danger" @click="remove(c)" />
-            </div>
-          </div>
-          <h3 class="cat-name">{{ c.name }}</h3>
-          <div v-if="c.description" class="cat-desc">{{ c.description }}</div>
-          <div class="cat-count">{{ c.medicines_count }} medicines</div>
-          <div class="cat-bar"><span :style="{ width: pct(c.medicines_count) + '%', background: palette(c.id) }" aria-hidden="true"></span></div>
-          <div class="cat-meta">Status <strong>{{ c.status }}</strong></div>
-        </div>
-        <button class="cat-add card" type="button" @click="openForm()">
-          <i class="bi bi-plus-lg" aria-hidden="true"></i>
-          <span>Add category</span>
-        </button>
-        <div v-if="!store.categories.length" class="cat-card card"><EmptyState icon="bi bi-tags" title="No categories found" message="Try adjusting your search." /></div>
-      </div>
-
-      <div class="card-pad flex items-center table-footer">
-        <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ total }} categories</span>
-        <AppPagination :current-page="page" :total-pages="totalPages" @change="changePage" />
-      </div>
-    </template>
-
-    <AppModal v-model="showForm" :title="editing ? 'Edit category' : 'New category'">
+    <AppModal v-model="showForm" :title="editing ? t('pharmacy.categories.editCategory') : t('pharmacy.categories.newCategory')">
       <form novalidate>
+        <div v-if="errors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.form }}</div>
         <div class="form-group">
-          <label class="form-label" for="cat-name">Name</label>
-          <input id="cat-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" placeholder="e.g. Antihistamines" />
+          <label class="form-label" for="cat-name">{{ t('pharmacy.categories.name') }}</label>
+          <input id="cat-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" :placeholder="t('pharmacy.categories.namePlaceholder')" />
           <div v-if="errors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.name }}</div>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="cat-desc">Description</label>
-          <textarea id="cat-desc" class="form-control" rows="2" v-model="form.description"></textarea>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="cat-status">Status</label>
-          <select id="cat-status" class="form-control form-select" v-model="form.status">
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="cat-icon">{{ t('pharmacy.categories.iconClass') }}</label>
+            <input id="cat-icon" class="form-control" v-model="form.icon" placeholder="bi-capsule" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cat-color">{{ t('pharmacy.categories.color') }}</label>
+            <input id="cat-color" class="form-control" type="color" v-model="form.color" />
+          </div>
         </div>
       </form>
       <template #footer>
-        <button type="button" class="btn btn-ghost" @click="showForm = false" :disabled="saving">Cancel</button>
+        <button type="button" class="btn btn-ghost" @click="showForm = false" :disabled="saving">{{ t('pharmacy.categories.cancel') }}</button>
         <button type="button" class="btn btn-primary" @click="save" :disabled="saving">
           <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
           <i v-else class="bi bi-check2" aria-hidden="true"></i>
-          {{ editing ? 'Save Changes' : 'Create' }}
+          {{ editing ? t('pharmacy.categories.saveChanges') : t('pharmacy.categories.create') }}
         </button>
       </template>
     </AppModal>
 
     <ConfirmDialog
       v-model="showDelete"
-      title="Delete category?"
-      :message="`This will permanently delete the category ${deleteTarget?.name || ''}. This action cannot be undone.`"
-      confirm-text="Delete"
-      :loading="deleting"
+      :title="t('pharmacy.categories.deleteTitle')"
+      :message="t('pharmacy.categories.deleteMessage', { name: deleteTarget?.name || '' })"
+      :confirm-text="t('pharmacy.categories.deleteConfirm')"
+      :loading="saving"
       @confirm="confirmDelete"
     />
   </div>
@@ -87,129 +74,129 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useToast } from 'vue-toastification'
 import AppModal from '../../components/common/AppModal.vue'
 import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import IconButton from '../../components/common/IconButton.vue'
 import PageHeader from '../../components/common/PageHeader.vue'
-import SearchInput from '../../components/common/SearchInput.vue'
-import EmptyState from '../../components/common/EmptyState.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
-import AppPagination from '../../components/common/AppPagination.vue'
-import { usePharmacyStore } from '../../stores/pharmacyStore'
+import ErrorState from '../../components/common/ErrorState.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { getCategories, createCategory, updateCategory, deleteCategory, getMedicines } from '../../services/pharmacyService'
+import { formatCurrency, toNumber } from '../../utils/formatters.js'
+import { mapServerErrors } from '../../utils/validators.js'
 
+const { t } = useI18n()
 const toast = useToast()
-const store = usePharmacyStore()
 
-const PALETTE = ['#2a7de1', '#10b981', '#8b5cf6', '#0ea5e9', '#ef4444', '#f59e0b', '#ec4899', '#14b8a6']
-const palette = (id) => PALETTE[Number(id) % PALETTE.length]
-
-const search = ref('')
-const page = ref(1)
-const perPage = 12
 const showForm = ref(false)
 const editing = ref(null)
 const saving = ref(false)
-const deleting = ref(false)
 const showDelete = ref(false)
 const deleteTarget = ref(null)
 const errors = ref({})
-const form = ref(blank())
+const form = ref({ name: '', icon: 'bi-capsule', color: '#0284c7' })
 
-const total = computed(() => store.pagination.total)
-const totalPages = computed(() => Math.max(1, store.pagination.last_page))
-const start = computed(() => (total.value ? (page.value - 1) * perPage + 1 : 0))
-const end = computed(() => Math.min(page.value * perPage, total.value))
-const hasActiveFilters = computed(() => Boolean(search.value))
+const loading = ref(false)
+const error = ref('')
+const categories = ref([])
+const medicines = ref([])
 
-const maxCount = computed(() => Math.max(1, ...store.categories.map((c) => Number(c.medicines_count) || 0)))
-const pct = (n) => Math.round((Number(n || 0) / maxCount.value) * 100)
-
-function blank() {
-  return { name: '', description: '', status: 'active' }
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
 }
+
+async function fetchAll() {
+  loading.value = true
+  error.value = ''
+  try {
+    categories.value = toList(await getCategories())
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+  try {
+    medicines.value = toList(await getMedicines())
+  } catch {
+    medicines.value = []
+  }
+}
+
+onMounted(fetchAll)
+
+const catIdOf = (m) => m.category_id ?? m.categoryId ?? (typeof m.category === 'object' && m.category ? m.category.id : m.category)
+
+const count = (id) => medicines.value.filter((m) => String(catIdOf(m)) === String(id)).length
+const value = (id) => {
+  const sum = medicines.value
+    .filter((m) => String(catIdOf(m)) === String(id))
+    .reduce((s, m) => s + toNumber(m.stock) * toNumber(m.cost), 0)
+  return sum ? formatCurrency(sum) : '—'
+}
+const maxCount = computed(() => Math.max(1, ...categories.value.map((c) => count(c.id))))
+const pct = (id) => Math.round((count(id) / maxCount.value) * 100)
 
 function openForm(c) {
   editing.value = c ? c.id : null
-  form.value = c ? { ...c } : blank()
+  form.value = c ? { name: c.name || '', icon: c.icon || 'bi-tag', color: c.color || '#0284c7' } : { name: '', icon: 'bi-capsule', color: '#0284c7' }
   errors.value = {}
   showForm.value = true
-}
-
-function onFilterChange() {
-  fetchList(1)
-}
-
-function changePage(p) {
-  fetchList(p)
-}
-
-async function fetchList(p = 1) {
-  try {
-    await store.fetchCategories({ search: search.value, page: p, per_page: perPage })
-    page.value = store.pagination.current_page || p
-  } catch (error) {
-    toast.error(error.message)
-  }
 }
 
 async function save() {
   if (saving.value) return
   errors.value = {}
   if (!form.value.name.trim()) {
-    errors.value.name = 'Category name is required'
+    errors.value.name = t('pharmacy.categories.nameRequired')
     return
   }
   saving.value = true
   try {
+    const payload = { name: form.value.name.trim(), icon: form.value.icon || 'bi-tag', color: form.value.color || '#0284c7' }
     if (editing.value) {
-      await store.editCategory(editing.value, form.value)
-      toast.success('Category updated successfully')
+      await updateCategory(editing.value, payload)
+      toast.success(t('pharmacy.categories.updatedSuccess'))
     } else {
-      await store.addCategory(form.value)
-      toast.success('Category created successfully')
+      await createCategory(payload)
+      toast.success(t('pharmacy.categories.createdSuccess'))
     }
     showForm.value = false
-    await fetchList(page.value)
-  } catch (error) {
-    toast.error(error.message)
+    await fetchAll()
+  } catch (e) {
+    if (e.status === 422 && e.errors) errors.value = mapServerErrors(e.errors)
+    else errors.value = { form: e.message }
   } finally {
     saving.value = false
   }
 }
 
 function remove(c) {
+  if (count(c.id) > 0) {
+    toast.error(t('pharmacy.categories.moveOrRemoveFirst'))
+    return
+  }
   deleteTarget.value = c
   showDelete.value = true
 }
 
 async function confirmDelete() {
-  deleting.value = true
+  if (!deleteTarget.value || saving.value) return
+  saving.value = true
   try {
-    await store.removeCategory(deleteTarget.value.id)
-    toast.success(`Category ${deleteTarget.value.name} deleted`)
+    await deleteCategory(deleteTarget.value.id)
+    toast.success(t('pharmacy.categories.deletedSuccess', { name: deleteTarget.value.name }))
     showDelete.value = false
     deleteTarget.value = null
-    await fetchList(page.value)
-  } catch (error) {
-    toast.error(error.message)
+    await fetchAll()
+  } catch (e) {
+    toast.error(e.message)
   } finally {
-    deleting.value = false
+    saving.value = false
   }
 }
-
-function resetFilters() {
-  search.value = ''
-  fetchList(1)
-}
-
-onMounted(async () => {
-  try {
-    await fetchList(1)
-  } catch (error) {
-    toast.error(error.message)
-  }
-})
 </script>
 
 <style scoped>
@@ -222,7 +209,6 @@ onMounted(async () => {
 .cat-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.85rem; }
 .cat-ic { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 1.15rem; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
 .cat-name { font-size: 15px; margin-bottom: 2px; }
-.cat-desc { color: var(--text-muted); font-size: 12.5px; margin-bottom: 0.4rem; }
 .cat-count { color: var(--text-muted); font-size: 12.5px; margin-bottom: 0.7rem; }
 .cat-bar { height: 6px; border-radius: 50px; background: var(--gray-100); overflow: hidden; margin-bottom: 0.6rem; }
 .cat-bar span { display: block; height: 100%; border-radius: 50px; transition: width var(--transition); }
@@ -238,5 +224,16 @@ onMounted(async () => {
 }
 .cat-add i { font-size: 1.4rem; }
 .cat-add:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
-.table-footer { border-top: 1px solid var(--border); padding-top: 0.85rem; padding-bottom: 0.85rem; }
+
+.form-error {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 13px;
+  margin-bottom: 0.9rem;
+}
 </style>

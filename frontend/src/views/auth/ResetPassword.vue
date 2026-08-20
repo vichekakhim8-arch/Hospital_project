@@ -94,9 +94,9 @@ import { useToast } from 'vue-toastification'
 import { resetPassword } from '../../services/authService'
 import logo from '../../assets/logo.png'
 
+const toast = useToast()
 const route = useRoute()
 const router = useRouter()
-const toast = useToast()
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const form = reactive({ email: '', password: '', confirm: '' })
@@ -132,15 +132,15 @@ async function handleReset() {
   loading.value = true
   try {
     await resetPassword({
-      email: form.email,
+      email: form.email.trim(),
       password: form.password,
       password_confirmation: form.confirm,
-      token: route.query.token || '',
+      token: typeof route.query.token === 'string' ? route.query.token : '',
     })
-    toast.success('Password reset successfully. Please sign in.')
-    setTimeout(() => router.push('/login'), 800)
-  } catch (e) {
-    toast.error(e.message || 'Something went wrong. Please try again.')
+    toast.success('Your password has been reset. Please sign in.')
+    setTimeout(() => router.push('/login'), 600)
+  } catch (error) {
+    toast.error(error?.errors?.email?.[0] || error.message || 'Unable to reset password. Please try again.')
   } finally {
     loading.value = false
   }
@@ -174,7 +174,7 @@ async function handleReset() {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.16);
+  box-shadow: 0 8px 20px rgba(2, 132, 199, 0.16);
   overflow: hidden;
   margin-bottom: 0.35rem;
 }

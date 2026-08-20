@@ -39,7 +39,7 @@ defineProps({
   border-radius: 18px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #34d399, #0f766e);
+  background: linear-gradient(135deg, #0d9488, #0f766e);
   color: #fff;
   font-weight: 800;
 }

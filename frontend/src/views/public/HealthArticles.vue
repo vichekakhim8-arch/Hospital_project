@@ -1,152 +1,59 @@
-﻿<template>
-  <div class="HealthArticles page-container">
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Health Articles</h1>
-        <p class="page-subtitle">Insights, tips and updates from our medical team.</p>
+<template>
+  <div>
+    <PageHero
+      :kicker="t('publicViews.healthArticles.kicker')"
+      :title="t('publicViews.healthArticles.title')"
+      :description="t('publicViews.healthArticles.description')"
+      :crumbs="[{ label: t('publicViews.healthArticles.crumb') }]"
+    />
+
+    <section class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-for="cat in categories"
+          :key="cat"
+          type="button"
+          class="rounded-full px-4 py-2 text-xs font-bold transition"
+          :class="category === cat ? 'bg-medical-600 text-white shadow-lg shadow-medical-600/25' : 'border border-ink-200 bg-white text-ink-600 hover:border-medical-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'"
+          @click="category = category === cat ? '' : cat"
+        >
+          {{ cat }}
+        </button>
       </div>
-    </div>
 
-    <AppLoader v-if="loading" text="Loading articles..." />
+      <div v-if="filteredArticles.length" class="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <ArticleCard v-for="article in filteredArticles" :key="article.id" :article="article" />
+      </div>
+      <div v-else class="mt-8 rounded-2xl border border-dashed border-ink-300 bg-white/60 px-6 py-16 text-center dark:border-slate-700 dark:bg-slate-900/60">
+        <p class="text-ink-500 dark:text-slate-400">{{ t('publicViews.healthArticles.noResults') }}</p>
+      </div>
 
-    <div v-else-if="articles.length" class="grid grid-3">
-      <RouterLink
-        v-for="article in articles"
-        :key="article.id"
-        :to="`/health-articles/${article.slug || article.id}`"
-        class="card card-hover article-card"
-      >
-        <div class="article-cover" v-if="article.image">
-          <img :src="article.image" :alt="article.title" />
-        </div>
-        <div class="article-cover article-cover-fallback" v-else>
-          <i class="bi bi-newspaper" aria-hidden="true"></i>
-        </div>
-        <div class="article-body">
-          <div class="article-top">
-            <span class="badge badge-primary" v-if="article.category">{{ article.category }}</span>
-            <span class="article-date">{{ formatDate(article.published_at) }}</span>
+      <div class="mt-14 rounded-2xl bg-gradient-to-br from-medical-600 to-teal-600 p-8 text-white sm:p-10">
+        <div class="flex flex-wrap items-center justify-between gap-6">
+          <div>
+            <h2 class="font-display text-xl font-800 text-white">{{ t('publicViews.healthArticles.ctaTitle') }}</h2>
+            <p class="mt-1 text-sm text-medical-100">{{ t('publicViews.healthArticles.ctaText') }}</p>
           </div>
-          <h3 class="article-title">{{ article.title }}</h3>
-          <p class="article-excerpt">{{ article.excerpt }}</p>
-          <div class="article-meta">
-            <i class="bi bi-person" aria-hidden="true"></i>
-            <span>{{ article.author || 'Hospital Team' }}</span>
-          </div>
+          <RouterLink to="/book-appointment" class="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-bold text-medical-700 transition hover:bg-medical-50">
+            {{ t('publicViews.healthArticles.ctaButton') }} <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+          </RouterLink>
         </div>
-      </RouterLink>
-    </div>
-
-    <div v-else class="card empty-state">
-      <i class="bi bi-newspaper" aria-hidden="true"></i>
-      <h4>No articles yet</h4>
-      <p>Health articles will be published here soon.</p>
-    </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
-import { storeToRefs } from 'pinia'
-import { usePublicStore } from '../../stores/publicStore'
-import { useToast } from 'vue-toastification'
-import AppLoader from '../../components/common/AppLoader.vue'
-import { formatDate } from '../../utils/formatters'
+import { computed, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import PageHero from '../../components/public/common/PageHero.vue'
+import ArticleCard from '../../components/public/articles/ArticleCard.vue'
+import { healthArticles } from '../../data/publicSite.js'
 
-const publicStore = usePublicStore()
-const toast = useToast()
+const { t } = useI18n()
 
-const { articles, loading } = storeToRefs(publicStore)
+const category = ref('')
+const categories = [...new Set(healthArticles.map((a) => a.category))]
 
-onMounted(() => {
-  publicStore.fetchHome().catch((e) => toast.error(e.message))
-})
+const filteredArticles = computed(() => (category.value ? healthArticles.filter((a) => a.category === category.value) : healthArticles))
 </script>
-
-<style scoped>
-.page-container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 3rem 1.5rem;
-}
-
-.page-header {
-  margin-bottom: 1.5rem;
-}
-
-.article-card {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  text-decoration: none;
-}
-
-.article-cover {
-  height: 180px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.article-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.article-cover-fallback {
-  background: var(--primary-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 2.6rem;
-  color: var(--primary);
-}
-
-.article-body {
-  padding: 1.25rem 1.4rem 1.4rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  flex: 1;
-}
-
-.article-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.article-date {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.article-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-strong);
-  line-height: 1.4;
-}
-
-.article-excerpt {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  line-height: 1.55;
-  margin: 0;
-  flex: 1;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.article-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-</style>

@@ -1,4 +1,6 @@
 <script setup>
+import CardThemeSwitcher from './CardThemeSwitcher.vue'
+
 /**
  * DashboardHeader — standardized single-row top header for all dashboards.
  *
@@ -24,11 +26,9 @@ defineProps({
       <p v-if="subtitle" class="dash-subtitle">{{ subtitle }}</p>
     </div>
 
-    <div class="dash-center">
-      <slot name="center" />
-    </div>
-
     <div class="dash-actions">
+      <slot name="center" />
+      <CardThemeSwitcher />
       <slot name="actions" />
     </div>
   </header>
@@ -76,32 +76,19 @@ defineProps({
   text-overflow: ellipsis;
 }
 
-.dash-center {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-}
-
 .dash-actions {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 @media (max-width: 991.98px) {
   .dash-header {
     margin: -16px -16px 20px;
     flex-wrap: wrap;
-  }
-  .dash-center {
-    order: 3;
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .dash-center :deep(.range-switcher) {
-    overflow-x: auto;
-    max-width: 100%;
   }
 }
 
@@ -115,6 +102,7 @@ defineProps({
   }
   .dash-actions {
     gap: 8px;
+    justify-content: flex-start;
   }
 }
 

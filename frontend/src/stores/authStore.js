@@ -1,10 +1,5 @@
 import { defineStore } from 'pinia'
-import {
-  login as loginRequest,
-  register as registerRequest,
-  getProfile,
-  logout as logoutRequest,
-} from '../services/authService'
+import { login as loginRequest, getProfile, logout as logoutRequest, register as registerRequest } from '../services/authService'
 
 const ROLE_ALIASES = {
   'super admin': 'super-admin',
@@ -18,17 +13,16 @@ const ROLE_ALIASES = {
   pharmacist: 'pharmacy',
   receptionist: 'receptionist',
   reception: 'receptionist',
-  'lab-technician': 'laboratory',
-  laboratory: 'laboratory',
-  lab: 'laboratory',
-  billing: 'billing',
+  'lab-technician': 'lab-technician',
+  'lab technician': 'lab-technician',
+  lab: 'lab-technician',
   patient: 'patient',
 }
 
 export const normalizeRole = (role = '') => {
   const clean = String(role || '').trim().toLowerCase()
-  if (!clean) return 'admin'
-  return ROLE_ALIASES[clean] || 'admin'
+  if (!clean) return ''
+  return ROLE_ALIASES[clean] || clean
 }
 
 export const getDashboardRouteForRole = (role = '') => {
@@ -39,49 +33,100 @@ export const getDashboardRouteForRole = (role = '') => {
     doctor: '/doctor/dashboard',
     nurse: '/nurse/dashboard',
     pharmacy: '/pharmacy/dashboard',
-    laboratory: '/laboratory/dashboard',
-    billing: '/billing/dashboard',
     receptionist: '/receptionist/dashboard',
+    'lab-technician': '/laboratory/dashboard',
     patient: '/patient/dashboard',
   }
-  return routes[normalized] || '/admin/dashboard'
+
+  return routes[normalized] || '/login'
 }
 
-const persistUser = (user) => {
-  localStorage.setItem('smart_hospital_user', JSON.stringify(user))
+const TOKEN_KEY = 'smart_hospital_token'
+const USER_KEY = 'smart_hospital_user'
+
+function readStoredUser() {
+  try {
+    return JSON.parse(localStorage.getItem(USER_KEY) || 'null')
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Extracts a token from a login response regardless of the backend's envelope
+ * ({ token }, { access_token }, { data: { token } }, ...).
+ */
+function extractToken(payload) {
+  if (!payload || typeof payload !== 'object') return ''
+  const direct = payload.token || payload.access_token || payload.accessToken
+  if (direct) return String(direct)
+  const nested = payload.data
+  if (nested && typeof nested === 'object') {
+    return String(nested.token || nested.access_token || nested.accessToken || '')
+  }
+  return ''
+}
+
+/** Maps the backend user payload (id, name, email, role, ...) to the app user. */
+function normalizeUser(payload = {}) {
+  const source = payload?.user || payload?.data?.user || payload
+  return {
+    id: source.id ?? null,
+    name: source.name || source.first_name || 'User',
+    email: source.email || '',
+    role: source.role || '',
+  }
 }
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    user: (() => {
-      try {
-        return JSON.parse(localStorage.getItem('smart_hospital_user') || 'null')
-      } catch {
-        return null
-      }
-    })(),
-    token: localStorage.getItem('smart_hospital_token') || '',
+    user: readStoredUser(),
+    token: localStorage.getItem(TOKEN_KEY) || '',
     loading: false,
     error: null,
   }),
+
   getters: {
     isAuthenticated: (state) => Boolean(state.token && state.user),
-    userRole: (state) => normalizeRole(state.user?.role),
+    role: (state) => normalizeRole(state.user?.role),
+    isSuperAdmin: (state) => normalizeRole(state.user?.role) === 'super-admin',
   },
+
   actions: {
-    _applySession(result) {
-      this.token = result.token
-      this.user = result.user
-      localStorage.setItem('smart_hospital_token', result.token)
-      persistUser(result.user)
+    /** Returns true when the current user holds one of the given roles. */
+    hasRole(...roles) {
+      const current = this.role
+      if (!current) return false
+      if (current === 'super-admin') return true
+      return roles.map(normalizeRole).includes(current)
     },
+
+    persist(token, user) {
+      this.token = token
+      this.user = user
+      try {
+        localStorage.setItem(TOKEN_KEY, token)
+        localStorage.setItem(USER_KEY, JSON.stringify(user))
+      } catch {
+        /* storage unavailable — session stays in memory */
+      }
+    },
+
     async login(credentials) {
       this.loading = true
       this.error = null
+
       try {
-        const result = await loginRequest(credentials)
-        this._applySession(result)
-        return result
+        const response = await loginRequest(credentials)
+        const token = extractToken(response)
+        const user = normalizeUser(response)
+
+        if (!token || !user.role) {
+          throw new Error('The server response did not include a session token.')
+        }
+
+        this.persist(token, user)
+        return { user, token }
       } catch (error) {
         this.error = error.message
         throw error
@@ -89,13 +134,21 @@ export const useAuthStore = defineStore('auth', {
         this.loading = false
       }
     },
+
     async register(payload) {
       this.loading = true
       this.error = null
+
       try {
-        const result = await registerRequest(payload)
-        this._applySession(result)
-        return result
+        const response = await registerRequest(payload)
+        const token = extractToken(response)
+        const user = normalizeUser(response)
+
+        if (token && user.role) {
+          this.persist(token, user)
+        }
+
+        return { user, token }
       } catch (error) {
         this.error = error.message
         throw error
@@ -103,33 +156,44 @@ export const useAuthStore = defineStore('auth', {
         this.loading = false
       }
     },
+
+    /** Refresh the authenticated user from GET /api/user. */
     async fetchProfile() {
       if (!this.token) return null
+
       try {
-        const user = await getProfile()
+        const response = await getProfile()
+        const user = normalizeUser(response)
         this.user = user
-        persistUser(user)
-        return user
+        try {
+          localStorage.setItem(USER_KEY, JSON.stringify(user))
+        } catch {
+          /* ignore */
+        }
+        return this.user
       } catch (error) {
         this.error = error.message
         throw error
       }
     },
-    setUser(user) {
-      this.user = user
-      persistUser(user)
-    },
+
     async logout() {
       try {
-        await logoutRequest()
+        if (this.token) {
+          await logoutRequest()
+        }
       } catch {
-        // ignore network errors during logout
+        /* backend unreachable — local session is cleared regardless */
       } finally {
         this.user = null
         this.token = ''
         this.error = null
-        localStorage.removeItem('smart_hospital_token')
-        localStorage.removeItem('smart_hospital_user')
+        try {
+          localStorage.removeItem(TOKEN_KEY)
+          localStorage.removeItem(USER_KEY)
+        } catch {
+          /* ignore */
+        }
       }
     },
   },

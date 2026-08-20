@@ -1,216 +1,303 @@
 <template>
   <div class="page">
-    <PageHeader title="My Profile" subtitle="Your account details and preferences." />
-
-    <LoadingState v-if="loading" text="Loading profile…" :rows="3" />
-
-    <div v-else class="profile-layout">
+    <div class="split-2">
       <!-- Profile card -->
       <div class="card card-pad">
-        <div class="profile-hero">
-          <div class="avatar lg ring">{{ getInitials(profile?.name) }}</div>
-          <div class="profile-id">
-            <div class="profile-name">{{ profile?.name || '—' }}</div>
-            <div class="profile-meta">{{ profile?.email || '—' }}</div>
-            <div class="profile-meta"><span class="badge badge-info">{{ statusLabel(profile?.role) }}</span></div>
+        <LoadingState v-if="loading" :rows="4" />
+        <ErrorState v-else-if="error" :message="error" @retry="fetchProfile" />
+        <template v-else>
+          <div class="profile-head">
+            <div class="avatar lg ring">{{ getInitials(user.name) }}</div>
+            <div class="text-center" style="margin-top: 0.9rem">
+              <div class="strong" style="font-size: 18px">{{ user.name || '–' }}</div>
+              <div class="muted" style="font-size: 13px">{{ roleLabel }}</div>
+              <div class="mt-3"><span class="badge badge-success"><i class="bi bi-patch-check" aria-hidden="true"></i> Verified</span></div>
+            </div>
           </div>
-        </div>
-        <div class="divider"></div>
-        <div class="profile-grid">
-          <div class="profile-field">
-            <span class="profile-label">User ID</span>
-            <span class="profile-value">#{{ profile?.id || '—' }}</span>
-          </div>
-          <div class="profile-field">
-            <span class="profile-label">Role</span>
-            <span class="profile-value">{{ statusLabel(profile?.role) }}</span>
-          </div>
-          <div class="profile-field">
-            <span class="profile-label">Member since</span>
-            <span class="profile-value">{{ profile?.created_at ? formatDate(profile.created_at) : '—' }}</span>
-          </div>
-        </div>
+          <hr class="divider" />
+          <div class="info-row"><i class="bi bi-envelope" aria-hidden="true"></i><span>{{ user.email || '–' }}</span></div>
+          <div class="info-row"><i class="bi bi-person-badge" aria-hidden="true"></i><span>{{ roleLabel }}</span></div>
+          <hr class="divider" />
+          <button class="btn btn-primary btn-block" type="button" @click="openEdit">
+            <i class="bi bi-pencil-square" aria-hidden="true"></i>
+            Edit Profile
+          </button>
+        </template>
       </div>
 
-      <!-- Edit form -->
+      <!-- Tabs / details -->
       <div class="card card-pad">
-        <h3 class="card-title">Edit Profile</h3>
-        <form @submit.prevent="saveProfile" novalidate>
+        <div class="tabs" style="margin-bottom: 1.25rem" role="tablist" aria-label="Profile sections">
+          <button class="tab" :class="{ active: activeTab === 'about' }" type="button" @click="activeTab = 'about'"><i class="bi bi-person" aria-hidden="true"></i> About</button>
+          <button class="tab" :class="{ active: activeTab === 'security' }" type="button" @click="activeTab = 'security'"><i class="bi bi-shield-lock" aria-hidden="true"></i> Security</button>
+        </div>
+
+        <!-- About -->
+        <div v-show="activeTab === 'about'">
+          <div v-if="errors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.form }}</div>
           <div class="form-group">
-            <label class="form-label" for="pf-name">Full name</label>
-            <input id="pf-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" placeholder="Your full name" />
+            <label class="form-label" for="p-name">Full Name</label>
+            <input id="p-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="profile.name" />
             <div v-if="errors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.name }}</div>
           </div>
           <div class="form-group">
-            <label class="form-label" for="pf-email">Email address</label>
-            <input id="pf-email" class="form-control" type="email" :class="{ 'is-invalid': errors.email }" v-model="form.email" placeholder="you@hospital.com" />
+            <label class="form-label" for="p-email">Email</label>
+            <input id="p-email" class="form-control" type="email" :class="{ 'is-invalid': errors.email }" v-model="profile.email" />
             <div v-if="errors.email" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.email }}</div>
           </div>
+          <button class="btn btn-outline btn-block mt-3" type="button" @click="saveProfile" :disabled="saving">
+            <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+            <i v-else class="bi bi-check2" aria-hidden="true"></i>
+            Save Changes
+          </button>
+        </div>
+
+        <!-- Security -->
+        <div v-show="activeTab === 'security'">
+          <div v-if="passErrors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ passErrors.form }}</div>
           <div class="form-group">
-            <label class="form-label" for="pf-password">New password <span class="muted" style="font-weight: 400">(leave blank to keep current)</span></label>
-            <input id="pf-password" class="form-control" type="password" v-model="form.password" autocomplete="new-password" />
+            <label class="form-label" for="p-current">Current Password</label>
+            <input id="p-current" class="form-control" type="password" :class="{ 'is-invalid': passErrors.current_password }" v-model="passForm.current" autocomplete="current-password" />
+            <div v-if="passErrors.current_password" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ passErrors.current_password }}</div>
           </div>
-          <div class="flex items-center justify-between" style="margin-top: 0.5rem">
-            <span class="muted" style="font-size: 13px">Changes are applied to your account immediately.</span>
-            <button class="btn btn-primary" type="submit" :disabled="saving">
-              <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
-              <i v-else class="bi bi-check2" aria-hidden="true"></i>
-              Save Changes
-            </button>
+          <div class="grid grid-2">
+            <div class="form-group">
+              <label class="form-label" for="p-new">New Password</label>
+              <input id="p-new" class="form-control" type="password" :class="{ 'is-invalid': passErrors.password }" v-model="passForm.next" autocomplete="new-password" />
+              <div v-if="passErrors.password" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ passErrors.password }}</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="p-confirm">Confirm Password</label>
+              <input id="p-confirm" class="form-control" type="password" :class="{ 'is-invalid': passErrors.password_confirmation }" v-model="passForm.confirm" autocomplete="new-password" />
+              <div v-if="passErrors.password_confirmation" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ passErrors.password_confirmation }}</div>
+            </div>
           </div>
-        </form>
+          <button class="btn btn-primary" type="button" @click="changePassword" :disabled="saving">
+            <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+            <i v-else class="bi bi-key" aria-hidden="true"></i>
+            Update Password
+          </button>
+        </div>
       </div>
     </div>
+
+    <!-- Edit profile modal -->
+    <AppModal v-model="showEdit" title="Edit Profile">
+      <div v-if="editErrors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ editErrors.form }}</div>
+      <div class="form-group">
+        <label class="form-label" for="e-name">Full Name</label>
+        <input id="e-name" class="form-control" :class="{ 'is-invalid': editErrors.name }" v-model="editForm.name" />
+        <div v-if="editErrors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ editErrors.name }}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="e-email">Email</label>
+        <input id="e-email" class="form-control" type="email" :class="{ 'is-invalid': editErrors.email }" v-model="editForm.email" />
+        <div v-if="editErrors.email" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ editErrors.email }}</div>
+      </div>
+
+      <template #footer>
+        <button type="button" class="btn btn-ghost" @click="showEdit = false" :disabled="saving">Cancel</button>
+        <button type="button" class="btn btn-primary" @click="confirmEdit" :disabled="saving">
+          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+          <i v-else class="bi bi-check2" aria-hidden="true"></i>
+          Save Profile
+        </button>
+      </template>
+    </AppModal>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
-import { useAuthStore } from '../../stores/authStore'
-import { useUserStore } from '../../stores/userStore'
-import { getInitials, formatDate } from '../../utils/formatters'
-import PageHeader from '../../components/common/PageHeader.vue'
+import AppModal from '../../components/common/AppModal.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
+import { getProfile, updateProfile } from '../../services/authService'
+import { useAuthStore } from '../../stores/authStore'
+import { mapServerErrors } from '../../utils/validators.js'
+import { getInitials } from '../../utils/formatters.js'
+import { ROLE_LABELS } from '../../utils/constants.js'
 
 const toast = useToast()
-const authStore = useAuthStore()
-const userStore = useUserStore()
+const auth = useAuthStore()
 
-const statusLabel = (s) => {
-  const str = String(s || '').trim()
-  if (!str) return str
-  return str
-    .split(/[\s_-]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
+const activeTab = ref('about')
+const loading = ref(false)
+const error = ref('')
+const saving = ref(false)
+const showEdit = ref(false)
+
+const user = ref({ id: null, name: '', email: '', role: '' })
+
+const roleLabel = computed(() => {
+  const role = user.value.role
+  if (!role) return '–'
+  return ROLE_LABELS[role] || role
+})
+
+const profile = reactive({
+  name: '',
+  email: '',
+})
+
+const editForm = reactive({
+  name: '',
+  email: '',
+})
+
+const passForm = reactive({ current: '', next: '', confirm: '' })
+
+const errors = ref({})
+const passErrors = ref({})
+const editErrors = ref({})
+
+function applyToAuth(payload) {
+  if (auth.user) {
+    auth.persist(auth.token, { ...auth.user, ...payload })
+  }
 }
 
-const loading = ref(false)
-const saving = ref(false)
-const profile = ref(null)
-const errors = ref({})
-
-const form = reactive({ name: '', email: '', password: '' })
-
-async function load() {
+async function fetchProfile() {
   loading.value = true
+  error.value = ''
   try {
-    const user = await authStore.fetchProfile()
-    profile.value = user ?? authStore.user
-    if (profile.value) {
-      form.name = profile.value.name || ''
-      form.email = profile.value.email || ''
+    const res = await getProfile()
+    const u = res?.user ?? res?.data?.user ?? res ?? {}
+    user.value = {
+      id: u.id ?? null,
+      name: u.name || '',
+      email: u.email || '',
+      role: u.role || '',
     }
-  } catch (error) {
-    profile.value = authStore.user
-    if (profile.value) {
-      form.name = profile.value.name || ''
-      form.email = profile.value.email || ''
-    }
+    profile.name = user.value.name
+    profile.email = user.value.email
+  } catch (e) {
+    error.value = e.message
   } finally {
     loading.value = false
   }
 }
 
+onMounted(fetchProfile)
+
 async function saveProfile() {
   if (saving.value) return
-  const errs = {}
-  if (!form.name.trim()) errs.name = 'Name is required'
-  if (!form.email.trim()) errs.email = 'Email is required'
-  errors.value = errs
-  if (Object.keys(errs).length) return
   saving.value = true
+  errors.value = {}
   try {
-    const payload = { name: form.name.trim(), email: form.email.trim() }
-    if (form.password) payload.password = form.password
-    const updated = await userStore.editUser(profile.value.id, payload)
-    const next = updated?.name ? updated : { ...profile.value, name: payload.name, email: payload.email }
-    authStore.setUser(next)
-    profile.value = next
-    form.password = ''
-    toast.success('Profile updated successfully')
-  } catch (error) {
-    toast.error(error.message)
+    const payload = { name: profile.name, email: profile.email }
+    await updateProfile(payload)
+    user.value.name = payload.name
+    user.value.email = payload.email
+    applyToAuth(payload)
+    toast.success('Profile saved successfully')
+  } catch (e) {
+    if (e.status === 422 && e.errors) errors.value = mapServerErrors(e.errors)
+    else errors.value = { form: e.message }
   } finally {
     saving.value = false
   }
 }
 
-onMounted(load)
-</script>
-
-<style scoped>
-.profile-layout {
-  display: grid;
-  grid-template-columns: 340px 1fr;
-  gap: 1.25rem;
-  align-items: start;
-}
-
-@media (max-width: 860px) {
-  .profile-layout {
-    grid-template-columns: 1fr;
+async function changePassword() {
+  if (saving.value) return
+  if (!passForm.current) {
+    toast.error('Enter your current password')
+    return
+  }
+  if (passForm.next.length < 8) {
+    toast.error('New password must be at least 8 characters')
+    return
+  }
+  if (passForm.next !== passForm.confirm) {
+    toast.error('Passwords do not match')
+    return
+  }
+  saving.value = true
+  passErrors.value = {}
+  try {
+    await updateProfile({
+      current_password: passForm.current,
+      password: passForm.next,
+      password_confirmation: passForm.confirm,
+    })
+    passForm.current = ''
+    passForm.next = ''
+    passForm.confirm = ''
+    toast.success('Password updated successfully')
+  } catch (e) {
+    if (e.status === 422 && e.errors) passErrors.value = mapServerErrors(e.errors)
+    else passErrors.value = { form: e.message }
+  } finally {
+    saving.value = false
   }
 }
 
-.profile-hero {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
+function openEdit() {
+  editForm.name = user.value.name
+  editForm.email = user.value.email
+  editErrors.value = {}
+  showEdit.value = true
 }
 
-.profile-id {
-  flex: 1;
-  min-width: 180px;
+async function confirmEdit() {
+  if (saving.value) return
+  saving.value = true
+  editErrors.value = {}
+  try {
+    const payload = { name: editForm.name, email: editForm.email }
+    await updateProfile(payload)
+    user.value.name = payload.name
+    user.value.email = payload.email
+    profile.name = payload.name
+    profile.email = payload.email
+    applyToAuth(payload)
+    toast.success('Profile updated successfully')
+    showEdit.value = false
+  } catch (e) {
+    if (e.status === 422 && e.errors) editErrors.value = mapServerErrors(e.errors)
+    else editErrors.value = { form: e.message }
+  } finally {
+    saving.value = false
+  }
 }
+</script>
 
-.profile-name {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-strong);
-}
-
-.profile-meta {
-  font-size: 13px;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin-top: 2px;
-}
-
-.profile-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 1rem;
-}
-
-.profile-field {
+<style scoped>
+.profile-head {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
 }
 
-.profile-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.info-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
   color: var(--text-muted);
-}
-
-.profile-value {
   font-size: 14px;
-  font-weight: 600;
-  color: var(--text-strong);
 }
 
-.card-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-strong);
-  margin-bottom: 0.85rem;
+.info-row i {
+  color: var(--primary);
+  font-size: 1.05rem;
+}
+
+.text-center {
+  text-align: center;
+}
+
+.form-error {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 13px;
+  margin-bottom: 0.9rem;
 }
 </style>

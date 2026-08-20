@@ -1,249 +1,89 @@
-﻿<template>
-  <div class="Doctors page-container">
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Our Doctors</h1>
-        <p class="page-subtitle">Find the right specialist for your needs.</p>
-      </div>
-    </div>
+<template>
+  <div>
+    <PageHero
+      :kicker="t('publicViews.doctors.kicker')"
+      :title="t('publicViews.doctors.title')"
+      :description="t('publicViews.doctors.description')"
+      :crumbs="[{ label: t('publicViews.doctors.crumb') }]"
+    />
 
-    <div class="toolbar">
-      <div class="search-bar">
-        <i class="bi bi-search" aria-hidden="true"></i>
-        <input
-          v-model="search"
-          type="search"
-          class="form-control"
-          placeholder="Search doctors by name…"
-          aria-label="Search doctors"
-          @input="onSearch"
-        />
-      </div>
-      <select v-model="departmentId" class="form-select" aria-label="Filter by department" @change="onDepartmentChange">
-        <option value="">All Departments</option>
-        <option v-for="dept in departments" :key="dept.id" :value="dept.id">{{ dept.name }}</option>
-      </select>
-    </div>
-
-    <AppLoader v-if="loading" text="Loading doctors..." />
-
-    <template v-else>
-      <div v-if="doctors.length" class="grid grid-3">
-        <RouterLink
-          v-for="doc in doctors"
-          :key="doc.id"
-          :to="`/doctors/${doc.id}`"
-          class="card card-hover doctor-card"
+    <section class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="relative min-w-0 flex-1 sm:max-w-sm">
+          <i class="bi bi-search absolute left-4 top-1/2 -translate-y-1/2 text-sm text-ink-400 dark:text-slate-400" aria-hidden="true"></i>
+          <input
+            v-model="query"
+            type="search"
+            :placeholder="t('publicViews.doctors.searchPlaceholder')"
+            class="w-full rounded-full border border-ink-200 bg-white py-3 pl-11 pr-4 text-sm text-ink-800 placeholder:text-ink-400 outline-none transition focus:border-medical-500 focus:ring-4 focus:ring-medical-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400"
+          />
+        </div>
+        <select v-model="department" class="rounded-full border border-ink-200 bg-white px-5 py-3 text-sm font-semibold text-ink-700 outline-none transition focus:border-medical-500 focus:ring-4 focus:ring-medical-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+          <option value="">{{ t('publicViews.doctors.allDepartments') }}</option>
+          <option v-for="dept in departments" :key="dept.id" :value="dept.name">{{ dept.name }}</option>
+        </select>
+        <button
+          type="button"
+          class="rounded-full px-4 py-3 text-sm font-bold transition"
+          :class="onlyAvailable ? 'bg-medical-600 text-white shadow-lg shadow-medical-600/25' : 'border border-ink-200 bg-white text-ink-600 hover:border-medical-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'"
+          @click="onlyAvailable = !onlyAvailable"
         >
-          <div class="doctor-head">
-            <div class="avatar lg" v-if="doc.profile_image">
-              <img :src="doc.profile_image" :alt="doc.name" />
-            </div>
-            <div v-else class="avatar lg">{{ getInitials(doc.name) }}</div>
-            <div class="doctor-head-info">
-              <h3 class="doctor-name">{{ doc.name }}</h3>
-              <span class="doctor-specialty">{{ doc.specialization }}</span>
-            </div>
-          </div>
-          <div class="doctor-meta" v-if="doc.department?.name">
-            <i class="bi bi-diagram-3" aria-hidden="true"></i>
-            {{ doc.department.name }}
-          </div>
-          <div class="doctor-meta" v-if="doc.experience_years">
-            <i class="bi bi-award" aria-hidden="true"></i>
-            {{ doc.experience_years }} years of experience
-          </div>
-          <p class="doctor-bio">{{ doc.bio }}</p>
-          <div class="doctor-footer">
-            <span class="doctor-fee">{{ formatCurrency(doc.consultation_fee) }}</span>
-            <span class="doctor-link">View profile <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-          </div>
-        </RouterLink>
-      </div>
-      <div v-else class="card empty-state">
-        <i class="bi bi-person-badge" aria-hidden="true"></i>
-        <h4>No doctors found</h4>
-        <p>Try adjusting your search or filter criteria.</p>
+          <i class="bi bi-check-circle me-1.5" aria-hidden="true"></i> {{ t('publicViews.doctors.availableNow') }}
+        </button>
       </div>
 
-      <div class="pagination-wrap" v-if="doctorPagination.last_page > 1">
-        <span class="pagination-info">
-          Showing {{ doctors.length }} of {{ doctorPagination.total }} doctors
-        </span>
-        <AppPagination
-          :current-page="doctorPagination.current_page"
-          :total-pages="doctorPagination.last_page"
-          @change="onChangePage"
-        />
+      <p class="mt-4 text-sm text-ink-400 dark:text-slate-400">{{ t('publicViews.doctors.showing', { shown: filteredDoctors.length, total: doctors.length }) }}</p>
+
+      <div v-if="filteredDoctors.length" class="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <DoctorCard v-for="doctor in filteredDoctors" :key="doctor.id" :doctor="doctor" />
       </div>
-    </template>
+      <div v-else class="mt-8 rounded-2xl border border-dashed border-ink-300 bg-white/60 px-6 py-16 text-center dark:border-slate-700 dark:bg-slate-900/60">
+        <p class="text-ink-500 dark:text-slate-400">{{ t('publicViews.doctors.noResults') }}</p>
+        <button type="button" class="mt-4 text-sm font-bold text-medical-600" @click="resetFilters">{{ t('publicViews.doctors.clearFilters') }}</button>
+      </div>
+
+      <div class="mt-14 rounded-2xl bg-gradient-to-br from-medical-600 to-teal-600 p-8 text-white sm:p-10">
+        <div class="flex flex-wrap items-center justify-between gap-6">
+          <div>
+            <h2 class="font-display text-xl font-extrabold text-white sm:text-2xl">{{ t('publicViews.doctors.ctaTitle') }}</h2>
+            <p class="mt-1 text-sm text-medical-100">{{ t('publicViews.doctors.ctaText') }}</p>
+          </div>
+          <RouterLink to="/doctor-schedule" class="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-bold text-medical-700 transition hover:bg-medical-50">
+            {{ t('publicViews.doctors.viewSchedule') }} <i class="bi bi-calendar-week" aria-hidden="true"></i>
+          </RouterLink>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { storeToRefs } from 'pinia'
-import { usePublicStore } from '../../stores/publicStore'
-import { useToast } from 'vue-toastification'
-import AppLoader from '../../components/common/AppLoader.vue'
-import AppPagination from '../../components/common/AppPagination.vue'
-import { formatCurrency, getInitials } from '../../utils/formatters'
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import PageHero from '../../components/public/common/PageHero.vue'
+import DoctorCard from '../../components/public/doctors/DoctorCard.vue'
+import { departments, doctors } from '../../data/publicSite.js'
 
-const publicStore = usePublicStore()
-const toast = useToast()
+const route = useRoute()
+const { t } = useI18n()
+const query = ref(route.query.q || '')
+const department = ref('')
+const onlyAvailable = ref(false)
 
-const { doctors, loading, doctorPagination } = storeToRefs(publicStore)
-
-const search = ref('')
-const departmentId = ref('')
-const departments = ref([])
-
-let searchTimer = null
-
-const loadDepartments = async () => {
-  try {
-    departments.value = await publicStore.fetchDepartments()
-  } catch (e) {
-    toast.error(e.message)
-  }
-}
-
-const loadDoctors = async (page = 1) => {
-  try {
-    await publicStore.fetchDoctors({
-      department_id: departmentId.value || undefined,
-      search: search.value || undefined,
-      page,
-      per_page: 12,
-    })
-  } catch (e) {
-    toast.error(e.message)
-  }
-}
-
-const onSearch = () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => loadDoctors(1), 350)
-}
-
-const onDepartmentChange = () => {
-  loadDoctors(1)
-}
-
-const onChangePage = (page) => {
-  loadDoctors(page)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-onMounted(() => {
-  loadDepartments()
-  loadDoctors(1)
+const filteredDoctors = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return doctors.filter((d) => {
+    const matchesQuery = !q || d.name.toLowerCase().includes(q) || d.role.toLowerCase().includes(q) || d.department.toLowerCase().includes(q)
+    const matchesDept = !department.value || d.department === department.value
+    const matchesAvailability = !onlyAvailable.value || d.available
+    return matchesQuery && matchesDept && matchesAvailability
+  })
 })
 
-onBeforeUnmount(() => clearTimeout(searchTimer))
+const resetFilters = () => {
+  query.value = ''
+  department.value = ''
+  onlyAvailable.value = false
+}
 </script>
-
-<style scoped>
-.page-container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 3rem 1.5rem;
-}
-
-.page-header {
-  margin-bottom: 1.5rem;
-}
-
-.toolbar {
-  margin-bottom: 1.5rem;
-}
-
-.doctor-card {
-  padding: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.8rem;
-  text-decoration: none;
-}
-
-.doctor-head {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-}
-
-.doctor-head-info {
-  min-width: 0;
-}
-
-.doctor-name {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.doctor-specialty {
-  display: block;
-  font-size: 0.8rem;
-  color: var(--primary);
-  font-weight: 600;
-  margin-top: 2px;
-}
-
-.doctor-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.83rem;
-  color: var(--text-secondary);
-}
-
-.doctor-meta i {
-  color: var(--text-muted);
-}
-
-.doctor-bio {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  line-height: 1.55;
-  margin: 0;
-  flex: 1;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.doctor-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding-top: 0.75rem;
-  border-top: 1px dashed var(--border);
-}
-
-.doctor-fee {
-  font-weight: 700;
-  color: var(--success-dark);
-  font-size: 0.9rem;
-}
-
-.doctor-link {
-  color: var(--primary);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.pagination-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 1.75rem;
-  flex-wrap: wrap;
-}
-</style>

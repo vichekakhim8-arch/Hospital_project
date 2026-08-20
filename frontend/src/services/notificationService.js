@@ -1,30 +1,24 @@
 import api from './api'
 
 export const getNotifications = async (params = {}) => {
-  const response = await api.get('/notifications', { params })
-  return response.data
+  return api.get('/notifications', { params })
 }
 
-export const markRead = async (id) => {
-  const response = await api.put(`/notifications/${id}/read`)
-  return response.data
+export const markAsRead = async (id) => {
+  return api.post(`/notifications/${id}/read`)
 }
 
-export const markAllRead = async () => {
-  const response = await api.put('/notifications/read-all')
-  return response.data
+export const markAllAsRead = async () => {
+  return api.post('/notifications/read-all')
 }
 
 export const deleteNotification = async (id) => {
-  const response = await api.delete(`/notifications/${id}`)
-  return response.data
+  return api.delete(`/notifications/${id}`)
 }
 
-export const notificationService = {
+export default {
   getNotifications,
-  markRead,
-  markAllRead,
+  markAsRead,
+  markAllAsRead,
   deleteNotification,
 }
-
-export default notificationService

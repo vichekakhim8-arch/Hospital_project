@@ -14,8 +14,8 @@ import { useCardThemeStore, resolveColor } from '../../stores/cardThemeStore'
  */
 
 const PRESETS = [
-  { label: 'Blue', value: '#2563eb' },
-  { label: 'Emerald', value: '#10b981' },
+  { label: 'Medical blue', value: '#0284c7' },
+  { label: 'Medical teal', value: '#0d9488' },
   { label: 'Dark slate', value: '#334155' },
 ]
 
@@ -312,8 +312,10 @@ onBeforeUnmount(() => {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: min(100%, 300px);
-  max-width: 300px;
+  width: 320px;
+  min-width: 280px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -328,13 +330,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 8px;
   padding: 0.75rem 0.85rem 0.4rem;
 }
 .cc-panel-title {
+  min-width: 0;
+  flex: 1;
   font-size: 13.5px;
   font-weight: 700;
   color: var(--text-strong);
+  white-space: nowrap;
 }
 .cc-reset-all {
   border: none;
@@ -346,6 +351,8 @@ onBeforeUnmount(() => {
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: color 0.15s ease, background 0.15s ease;
 }
 .cc-reset-all:hover {
@@ -373,7 +380,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 8px;
   padding: 0.4rem 0.5rem;
   border-radius: 8px;
   transition: background 0.15s ease;
@@ -381,9 +388,8 @@ onBeforeUnmount(() => {
 .cc-row:hover { background: var(--hover-bg); }
 
 .cc-row-name {
+  flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13.5px;
   font-weight: 500;
@@ -393,7 +399,8 @@ onBeforeUnmount(() => {
 .cc-swatches {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -544,6 +551,11 @@ onBeforeUnmount(() => {
 @media (max-width: 640px) {
   .cc-label { display: none; }
   .cc-trigger { padding: 0 0.6rem; }
-  .cc-panel { right: auto; left: 0; width: 288px; }
+  .cc-panel {
+    right: 0;
+    left: auto;
+    width: min(320px, calc(100vw - 24px));
+    min-width: min(280px, calc(100vw - 24px));
+  }
 }
 </style>

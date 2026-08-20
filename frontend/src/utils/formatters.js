@@ -7,6 +7,11 @@ export const formatCurrency = (value, currency = 'USD') => {
   }).format(amount)
 }
 
+export const formatNumber = (value) => {
+  const amount = Number(value || 0)
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(amount)
+}
+
 export const formatDate = (value, locale = 'en-US') => {
   if (!value) return '-'
 
@@ -87,13 +92,23 @@ export const toDateKey = (value) => {
   return `${date.getFullYear()}-${month}-${day}`
 }
 
+/** Strips a value to a raw numeric count for stat cards. */
+export const toNumber = (value) => {
+  if (value === null || value === undefined || value === '') return 0
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+  const parsed = Number(String(value).replace(/[^0-9.-]/g, ''))
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
 export default {
   formatCurrency,
+  formatNumber,
   formatDate,
   formatDateTime,
   getInitials,
   formatPhone,
   toDateKey,
+  toNumber,
   cleanFirstName,
   getGreeting,
   getTodayLabel,

@@ -1,14 +1,14 @@
 <template>
   <div class="page">
-    <PageHeader title="Pharmacy" subtitle="Manage medicines, stock levels and inventory.">
+    <PageHeader title="Pharmacy" subtitle="Inventory, dispensing and point of sale.">
       <template #actions>
-        <button class="btn btn-outline" type="button" @click="handleExport">
-          <i class="bi bi-download" aria-hidden="true"></i>
-          Export
-        </button>
-        <button class="btn btn-primary" type="button" @click="openForm()">
-          <i class="bi bi-capsule-plus" aria-hidden="true"></i>
+        <button class="btn btn-outline" type="button" @click="openForm()">
+          <i class="bi bi-plus-circle" aria-hidden="true"></i>
           Add Medicine
+        </button>
+        <button class="btn btn-primary" type="button" @click="openSale()">
+          <i class="bi bi-cart-check" aria-hidden="true"></i>
+          New Sale
         </button>
       </template>
     </PageHeader>
@@ -18,115 +18,117 @@
 
     <!-- Toolbar -->
     <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search by name or manufacturer…" label="Search medicines" />
-      <select class="form-select" v-model="filterCategory" aria-label="Filter by category" @change="onFilterChange">
-        <option value="">All Categories</option>
-        <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+      <SearchInput v-model="search" placeholder="Search medicines…" label="Search medicines" />
+      <select class="form-select" v-model="filter" aria-label="Filter by stock level" @change="currentPage = 1">
+        <option value="">All Stock Levels</option>
+        <option value="low">Low Stock</option>
+        <option value="ok">In Stock</option>
       </select>
-      <select class="form-select" v-model="filterStatus" aria-label="Filter by status" @change="onFilterChange">
-        <option value="">All Status</option>
-        <option v-for="s in statusOptions" :key="s" :value="s">{{ statusLabel(s) }}</option>
+      <select class="form-select" v-model="filterCategory" aria-label="Filter by category" @change="currentPage = 1">
+        <option value="">All Categories</option>
+        <option v-for="c in categories" :key="c.id" :value="String(c.id)">{{ c.name }}</option>
       </select>
       <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
         <i class="bi bi-x-circle" aria-hidden="true"></i>
         Clear Filters
       </button>
-      <ViewToggle v-model="view" storage-key="pharmacy" />
+      <ViewToggle v-model="view" storage-key="pharmacy-inventory" />
     </div>
 
-    <!-- Table -->
-    <div v-if="view === 'table'" class="card view-fade">
-      <LoadingState v-if="pharmacyStore.loading" text="Loading medicines…" :rows="4" />
-      <div v-else class="table-wrap">
-        <table class="data-table responsive">
-          <thead>
-            <tr>
-              <th>Medicine</th>
-              <th>Category</th>
-              <th>Stock</th>
-              <th>Price</th>
-              <th>Expiry</th>
-              <th>Status</th>
-              <th class="text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="m in pharmacyStore.medicines" :key="m.id">
-              <td data-label="Medicine">
-                <div class="cell-user">
-                  <div class="avatar sm"><i class="bi bi-capsule-pill" aria-hidden="true"></i></div>
-                  <div>
-                    <div class="name">{{ m.name }}</div>
-                    <div class="meta">{{ m.generic_name || `#${m.id}` }}</div>
-                  </div>
-                </div>
-              </td>
-              <td data-label="Category">{{ m.category?.name || '—' }}</td>
-              <td data-label="Stock">
-                <span class="stock-chip" :class="stockClass(m)">{{ m.stock_quantity ?? 0 }}</span>
-              </td>
-              <td data-label="Price"><span class="strong">{{ formatCurrency(m.price) }}</span></td>
-              <td data-label="Expiry"><span class="muted">{{ m.expiry_date ? formatDate(m.expiry_date) : '—' }}</span></td>
-              <td data-label="Status"><StatusBadge :status="statusLabel(m.status)" /></td>
-              <td data-label="Actions">
-                <div class="row-actions justify-end">
-                  <IconButton icon="bi bi-box-arrow-in-up" label="Add stock" @click="openStock(m)" />
+    <!-- Table / Card list -->
+    <div class="card view-fade">
+      <LoadingState v-if="loading" :rows="5" />
+      <ErrorState v-else-if="error" :message="error" @retry="fetchAll" />
+      <template v-else-if="meds.length">
+        <template v-if="view === 'table'">
+          <div class="table-wrap">
+            <table class="data-table responsive">
+              <thead>
+                <tr>
+                  <th>Medicine</th>
+                  <th>Category</th>
+                  <th>Stock</th>
+                  <th>Price</th>
+                  <th>Status</th>
+                  <th class="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="m in pagedMeds" :key="m.id">
+                  <td data-label="Medicine">
+                    <div class="cell-user">
+                      <div class="avatar sm" style="background: var(--success)"><i class="bi bi-capsule" aria-hidden="true"></i></div>
+                      <div class="name">{{ m.name }}</div>
+                    </div>
+                  </td>
+                  <td data-label="Category"><span class="muted">{{ catName(m) }}</span></td>
+                  <td data-label="Stock">{{ stockOf(m) }} {{ unitOf(m) }}</td>
+                  <td data-label="Price"><span class="strong">{{ formatCurrency(toNumber(m.price)) }}</span></td>
+                  <td data-label="Status"><StatusBadge :status="isLowStock(m) ? 'low' : 'in stock'" /></td>
+                  <td data-label="Action">
+                    <div class="row-actions justify-end">
+                      <IconButton icon="bi bi-cart-plus" label="Dispense medicine" @click="openSale(m)" />
+                      <IconButton icon="bi bi-pencil" label="Edit medicine" @click="openForm(m)" />
+                      <IconButton icon="bi bi-trash" label="Delete medicine" tone="danger" @click="openDelete(m)" />
+                    </div>
+                  </td>
+                </tr>
+                <tr v-if="pagedMeds.length === 0">
+                  <td colspan="6">
+                    <EmptyState icon="bi bi-capsule" title="No medicines found" message="Try adjusting your search or filters.">
+                      <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
+                    </EmptyState>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+
+        <div v-else class="card-pad">
+          <div class="list-grid">
+            <DataCard
+              v-for="m in pagedMeds"
+              :key="m.id"
+              avatar-icon="bi bi-capsule"
+              avatar-color="var(--success)"
+              :title="m.name"
+              :subtitle="catName(m)"
+              :id-tag="`SKU #${m.id}`"
+              :status="isLowStock(m) ? 'low' : 'in stock'"
+            >
+              <div class="entity-meta"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Stock</span><strong>{{ stockOf(m) }} {{ unitOf(m) }}</strong></div>
+              <div class="entity-meta"><i class="bi bi-cash-coin" aria-hidden="true"></i><span>Price</span><strong>{{ formatCurrency(toNumber(m.price)) }}</strong></div>
+              <template #actions>
+                <div class="row-actions">
+                  <IconButton icon="bi bi-cart-plus" label="Dispense medicine" @click="openSale(m)" />
                   <IconButton icon="bi bi-pencil" label="Edit medicine" @click="openForm(m)" />
                   <IconButton icon="bi bi-trash" label="Delete medicine" tone="danger" @click="openDelete(m)" />
                 </div>
-              </td>
-            </tr>
-            <tr v-if="pharmacyStore.medicines.length === 0">
-              <td colspan="7">
-                <EmptyState icon="bi bi-capsule" title="No medicines found" message="Try adjusting your search or filters.">
-                  <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
-                </EmptyState>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+              </template>
+            </DataCard>
+          </div>
+          <EmptyState v-if="pagedMeds.length === 0" icon="bi bi-capsule" title="No medicines found" message="Try adjusting your search or filters.">
+            <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
+          </EmptyState>
+        </div>
 
-    <!-- Card view -->
-    <div v-else class="list-grid view-fade">
-      <LoadingState v-if="pharmacyStore.loading" text="Loading medicines…" :rows="4" />
-      <template v-else>
-        <DataCard
-          v-for="m in pharmacyStore.medicines"
-          :key="m.id"
-          :avatar-icon="'bi bi-capsule-pill'"
-          :title="m.name"
-          :subtitle="m.category?.name || '—'"
-          :id-tag="`#${m.id}`"
-          :status="statusLabel(m.status)"
-        >
-          <div class="entity-meta"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Stock</span><strong>{{ m.stock_quantity ?? 0 }}</strong></div>
-          <div class="entity-meta"><i class="bi bi-cash-coin" aria-hidden="true"></i><span>Price</span><strong>{{ formatCurrency(m.price) }}</strong></div>
-          <div class="entity-meta"><i class="bi bi-calendar-x" aria-hidden="true"></i><span>Expiry</span><strong>{{ m.expiry_date ? formatDate(m.expiry_date) : '—' }}</strong></div>
-          <template #actions>
-            <div class="row-actions">
-              <IconButton icon="bi bi-box-arrow-in-up" label="Add stock" @click="openStock(m)" />
-              <IconButton icon="bi bi-pencil" label="Edit medicine" @click="openForm(m)" />
-              <IconButton icon="bi bi-trash" label="Delete medicine" tone="danger" @click="openDelete(m)" />
-            </div>
-          </template>
-        </DataCard>
-        <EmptyState v-if="pharmacyStore.medicines.length === 0" icon="bi bi-capsule" title="No medicines found" message="Try adjusting your search or filters.">
-          <button class="btn btn-outline btn-sm" type="button" @click="resetFilters">Clear Filters</button>
-        </EmptyState>
+        <!-- Pagination -->
+        <div v-if="totalPages > 1" class="card-pad flex items-center table-footer">
+          <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} medicines</span>
+          <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
+        </div>
       </template>
-    </div>
 
-    <!-- Pagination -->
-    <div v-if="pharmacyStore.pagination.last_page > 1" class="card card-pad flex items-center table-footer">
-      <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ pharmacyStore.pagination.total }} medicines</span>
-      <AppPagination :current-page="pharmacyStore.pagination.current_page" :total-pages="pharmacyStore.pagination.last_page" @change="goPage" />
+      <EmptyState v-else icon="bi bi-capsule" title="No medicines yet" message="Add your first medicine to start managing inventory.">
+        <button class="btn btn-outline btn-sm" type="button" @click="openForm()">Add Medicine</button>
+      </EmptyState>
     </div>
 
     <!-- Add / Edit modal -->
     <AppModal v-model="showForm" :title="editing ? 'Edit Medicine' : 'Add Medicine'">
       <form @submit.prevent="saveMedicine" novalidate>
+        <div v-if="errors.form" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.form }}</div>
         <div class="form-group">
           <label class="form-label" for="m-name">Medicine name</label>
           <input id="m-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" placeholder="e.g. Amoxicillin 500mg" />
@@ -134,57 +136,36 @@
         </div>
         <div class="grid grid-2">
           <div class="form-group">
-            <label class="form-label" for="m-generic">Generic name</label>
-            <input id="m-generic" class="form-control" v-model="form.generic_name" />
+            <label class="form-label" for="m-cat">Category</label>
+            <select id="m-cat" class="form-control form-select" :class="{ 'is-invalid': errors.category_id }" v-model="form.category_id">
+              <option value="">No category</option>
+              <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
+            <div v-if="errors.category_id" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.category_id }}</div>
           </div>
           <div class="form-group">
-            <label class="form-label" for="m-category">Category</label>
-            <select id="m-category" class="form-control form-select" v-model="form.category_id">
-              <option value="">Uncategorized</option>
-              <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+            <label class="form-label" for="m-unit">Unit</label>
+            <select id="m-unit" class="form-control form-select" v-model="form.unit">
+              <option>box</option>
+              <option>unit</option>
+              <option>bottle</option>
+              <option>pack</option>
             </select>
           </div>
         </div>
-        <div class="grid grid-3">
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label class="form-label" for="m-stock">Stock level</label>
+            <input id="m-stock" class="form-control" type="number" min="0" v-model.number="form.stock" />
+          </div>
           <div class="form-group">
             <label class="form-label" for="m-price">Price ($)</label>
             <input id="m-price" class="form-control" type="number" min="0" step="0.01" v-model.number="form.price" />
           </div>
-          <div class="form-group">
-            <label class="form-label" for="m-cost">Cost ($)</label>
-            <input id="m-cost" class="form-control" type="number" min="0" step="0.01" v-model.number="form.cost" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="m-stock">Stock quantity</label>
-            <input id="m-stock" class="form-control" type="number" min="0" v-model.number="form.stock_quantity" />
-          </div>
-        </div>
-        <div class="grid grid-2">
-          <div class="form-group">
-            <label class="form-label" for="m-reorder">Reorder level</label>
-            <input id="m-reorder" class="form-control" type="number" min="0" v-model.number="form.reorder_level" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="m-expiry">Expiry date</label>
-            <input id="m-expiry" class="form-control" type="date" v-model="form.expiry_date" />
-          </div>
-        </div>
-        <div class="grid grid-2">
-          <div class="form-group">
-            <label class="form-label" for="m-dosage">Dosage</label>
-            <input id="m-dosage" class="form-control" v-model="form.dosage" placeholder="e.g. 500mg / 3x daily" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="m-status">Status</label>
-            <select id="m-status" class="form-control form-select" v-model="form.status">
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-          </div>
         </div>
         <div class="form-group">
-          <label class="form-label" for="m-manufacturer">Manufacturer</label>
-          <input id="m-manufacturer" class="form-control" v-model="form.manufacturer" />
+          <label class="form-label" for="m-reorder">Reorder level</label>
+          <input id="m-reorder" class="form-control" type="number" min="0" v-model.number="form.reorder_level" />
         </div>
       </form>
 
@@ -198,22 +179,27 @@
       </template>
     </AppModal>
 
-    <!-- Add stock modal -->
-    <AppModal v-model="showStock" :title="`Add stock — ${stockTarget?.name || ''}`">
+    <!-- Sale / dispense modal -->
+    <AppModal v-model="showSale" :title="`Dispense ${saleTarget?.name || 'medicine'}`">
+      <div v-if="saleError" class="form-error"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ saleError }}</div>
       <div class="form-group">
-        <label class="form-label" for="m-stock-qty">Quantity to add</label>
-        <input id="m-stock-qty" class="form-control" type="number" min="1" v-model.number="stockQty" />
+        <label class="form-label" for="s-name">Medicine</label>
+        <select id="s-name" class="form-control form-select" v-model="saleForm.id">
+          <option v-for="m in meds" :key="m.id" :value="m.id">{{ m.name }} — {{ stockOf(m) }} {{ unitOf(m) }} in stock</option>
+        </select>
       </div>
       <div class="form-group">
-        <label class="form-label" for="m-stock-note">Note</label>
-        <textarea id="m-stock-note" class="form-control" rows="2" v-model="stockNote" placeholder="e.g. Received from supplier"></textarea>
+        <label class="form-label" for="s-qty">Quantity</label>
+        <input id="s-qty" class="form-control" type="number" min="1" v-model.number="saleForm.qty" />
+        <div v-if="saleError" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ saleError }}</div>
       </div>
+
       <template #footer>
-        <button type="button" class="btn btn-ghost" @click="showStock = false" :disabled="saving">Cancel</button>
-        <button type="button" class="btn btn-primary" @click="confirmStock" :disabled="saving">
+        <button type="button" class="btn btn-ghost" @click="showSale = false" :disabled="saving">Cancel</button>
+        <button type="button" class="btn btn-primary" @click="confirmSale" :disabled="saving">
           <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
-          <i v-else class="bi bi-box-arrow-in-up" aria-hidden="true"></i>
-          Add Stock
+          <i v-else class="bi bi-cart-check" aria-hidden="true"></i>
+          Complete Sale
         </button>
       </template>
     </AppModal>
@@ -222,18 +208,17 @@
     <ConfirmDialog
       v-model="showDelete"
       title="Delete medicine?"
-      :message="`This will permanently remove ${deleteTarget?.name || 'this medicine'} from inventory. This action cannot be undone.`"
+      :message="`This will permanently remove ${deleteTarget?.name || 'this medicine'} from the inventory. This action cannot be undone.`"
       confirm-text="Delete"
+      :loading="saving"
       @confirm="confirmDelete"
     />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
-import { usePharmacyStore } from '../../stores/pharmacyStore'
-import { formatCurrency, formatDate } from '../../utils/formatters'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
@@ -241,53 +226,88 @@ import StatusBadge from '../../components/common/StatusBadge.vue'
 import IconButton from '../../components/common/IconButton.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
 import AppPagination from '../../components/common/AppPagination.vue'
 import AppModal from '../../components/common/AppModal.vue'
 import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
 import ViewToggle from '../../components/common/ViewToggle.vue'
 import DataCard from '../../components/common/DataCard.vue'
+import { getMedicines, getCategories, getSales, createMedicine, updateMedicine, deleteMedicine, createSale } from '../../services/pharmacyService'
+import { mapServerErrors } from '../../utils/validators.js'
+import { formatCurrency, toNumber } from '../../utils/formatters.js'
 
 const toast = useToast()
-const pharmacyStore = usePharmacyStore()
 
-const statusOptions = ['active', 'inactive']
-
-const statusLabel = (s) => {
-  const str = String(s || '').trim()
-  if (!str) return str
-  return str
-    .split(/[\s_-]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-}
-
-const view = ref('table')
 const search = ref('')
+const filter = ref('')
 const filterCategory = ref('')
-const filterStatus = ref('')
 const currentPage = ref(1)
-const PER_PAGE = 20
+const perPage = 8
+const view = ref('table')
 
-const categories = ref([])
-
+const loading = ref(false)
+const error = ref('')
 const saving = ref(false)
 const showForm = ref(false)
-const showStock = ref(false)
+const showSale = ref(false)
 const showDelete = ref(false)
 const editing = ref(null)
-const stockTarget = ref(null)
-const stockQty = ref(1)
-const stockNote = ref('')
+const saleTarget = ref(null)
 const deleteTarget = ref(null)
 const errors = ref({})
+const saleError = ref('')
+
+const meds = ref([])
+const categories = ref([])
+const sales = ref([])
+
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
+}
+
+async function fetchAll() {
+  loading.value = true
+  error.value = ''
+  try {
+    meds.value = toList(await getMedicines())
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
+  loadCategories()
+  loadSales()
+}
+
+async function loadCategories() {
+  try {
+    categories.value = toList(await getCategories())
+  } catch {
+    categories.value = []
+  }
+}
+
+async function loadSales() {
+  try {
+    sales.value = toList(await getSales())
+  } catch {
+    sales.value = []
+  }
+}
+
+onMounted(fetchAll)
 
 const form = ref(blankForm())
 
 function blankForm() {
-  return {
-    name: '', generic_name: '', category_id: '', price: null, cost: null, stock_quantity: 0,
-    reorder_level: 5, expiry_date: '', dosage: '', manufacturer: '', status: 'active',
-  }
+  return { name: '', category_id: null, unit: 'box', stock: 0, price: 0, reorder_level: 0 }
+}
+
+function categoryIdOf(m) {
+  if (m.category_id !== undefined && m.category_id !== null) return m.category_id
+  if (typeof m.category === 'object' && m.category && m.category.id !== undefined) return m.category.id
+  return null
 }
 
 function openForm(m) {
@@ -295,16 +315,11 @@ function openForm(m) {
   form.value = m
     ? {
         name: m.name || '',
-        generic_name: m.generic_name || '',
-        category_id: m.category_id || m.category?.id || '',
-        price: m.price,
-        cost: m.cost,
-        stock_quantity: m.stock_quantity ?? 0,
-        reorder_level: m.reorder_level ?? 5,
-        expiry_date: m.expiry_date ? m.expiry_date.slice(0, 10) : '',
-        dosage: m.dosage || '',
-        manufacturer: m.manufacturer || '',
-        status: m.status || 'active',
+        category_id: categoryIdOf(m),
+        unit: m.unit || 'box',
+        stock: toNumber(m.stock),
+        price: toNumber(m.price),
+        reorder_level: toNumber(m.reorder_level ?? m.min_stock),
       }
     : blankForm()
   errors.value = {}
@@ -313,7 +328,7 @@ function openForm(m) {
 
 function validate() {
   const errs = {}
-  if (!form.value.name.trim()) errs.name = 'Medicine name is required'
+  if (!form.value.name || !form.value.name.trim()) errs.name = 'Medicine name is required'
   errors.value = errs
   return Object.keys(errs).length === 0
 }
@@ -322,56 +337,63 @@ async function saveMedicine() {
   if (saving.value) return
   if (!validate()) return
   saving.value = true
+  errors.value = {}
   try {
     const payload = {
       name: form.value.name,
-      generic_name: form.value.generic_name,
       category_id: form.value.category_id || null,
-      price: form.value.price,
-      cost: form.value.cost,
-      stock_quantity: form.value.stock_quantity,
-      reorder_level: form.value.reorder_level,
-      expiry_date: form.value.expiry_date,
-      dosage: form.value.dosage,
-      manufacturer: form.value.manufacturer,
-      status: form.value.status,
+      unit: form.value.unit,
+      stock: form.value.stock ?? 0,
+      price: form.value.price ?? 0,
+      reorder_level: form.value.reorder_level ?? 0,
     }
     if (editing.value) {
-      await pharmacyStore.editMedicine(editing.value, payload)
+      await updateMedicine(editing.value, payload)
       toast.success('Medicine updated successfully')
     } else {
-      await pharmacyStore.addMedicine(payload)
-      toast.success('Medicine added successfully')
+      await createMedicine(payload)
+      toast.success('Medicine added to inventory')
     }
     showForm.value = false
-    currentPage.value = 1
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    await fetchAll()
+  } catch (e) {
+    if (e.status === 422 && e.errors) errors.value = mapServerErrors(e.errors)
+    else errors.value = { form: e.message }
   } finally {
     saving.value = false
   }
 }
 
-function openStock(m) {
-  stockTarget.value = m
-  stockQty.value = 1
-  stockNote.value = ''
-  showStock.value = true
+const saleForm = ref({ id: null, qty: 1 })
+
+function openSale(m) {
+  saleTarget.value = m || null
+  saleForm.value = { id: m ? m.id : meds.value[0]?.id ?? null, qty: 1 }
+  saleError.value = ''
+  showSale.value = true
 }
 
-async function confirmStock() {
+async function confirmSale() {
+  const med = meds.value.find((x) => x.id === saleForm.value.id)
+  if (!med) return
+  if (!saleForm.value.qty || saleForm.value.qty < 1) {
+    saleError.value = 'Quantity must be at least 1'
+    return
+  }
+  if (saleForm.value.qty > stockOf(med)) {
+    saleError.value = `Only ${stockOf(med)} ${unitOf(med)} in stock`
+    return
+  }
   if (saving.value) return
-  if (!stockQty.value || stockQty.value <= 0) return
   saving.value = true
+  saleError.value = ''
   try {
-    await pharmacyStore.addStock({ medicine_id: stockTarget.value.id, quantity: stockQty.value, note: stockNote.value })
-    toast.success('Stock added successfully')
-    showStock.value = false
-    stockTarget.value = null
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    await createSale({ medicine_id: saleForm.value.id, quantity: saleForm.value.qty })
+    toast.success(`Dispensed ${saleForm.value.qty} × ${med.name}`)
+    showSale.value = false
+    await fetchAll()
+  } catch (e) {
+    saleError.value = e.message
   } finally {
     saving.value = false
   }
@@ -383,95 +405,72 @@ function openDelete(m) {
 }
 
 async function confirmDelete() {
+  if (!deleteTarget.value) return
+  if (saving.value) return
+  saving.value = true
   try {
-    await pharmacyStore.removeMedicine(deleteTarget.value.id)
-    toast.success(`${deleteTarget.value.name} removed from inventory`)
+    await deleteMedicine(deleteTarget.value.id)
+    toast.success(`Medicine ${deleteTarget.value.name} removed from inventory`)
     showDelete.value = false
     deleteTarget.value = null
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    await fetchAll()
+  } catch (e) {
+    toast.error(e.message)
+  } finally {
+    saving.value = false
   }
-}
-
-const handleExport = () => {
-  toast.info('Inventory export is being prepared…')
 }
 
 const resetFilters = () => {
   search.value = ''
+  filter.value = ''
   filterCategory.value = ''
-  filterStatus.value = ''
   currentPage.value = 1
 }
 
-const hasActiveFilters = computed(() => Boolean(search.value || filterCategory.value || filterStatus.value))
+const hasActiveFilters = computed(() => Boolean(search.value || filter.value || filterCategory.value))
 
-function onFilterChange() {
-  currentPage.value = 1
-  load()
+const stockOf = (m) => toNumber(m.stock)
+const unitOf = (m) => (m.unit ? m.unit : '')
+
+const catName = (m) => {
+  if (typeof m.category === 'object' && m.category && m.category.name) return m.category.name
+  if (m.category) return m.category
+  const cat = categories.value.find((c) => String(c.id) === String(m.category_id))
+  return cat ? cat.name : '–'
 }
 
-const load = async () => {
-  try {
-    await pharmacyStore.fetchMedicines({
-      search: search.value,
-      category_id: filterCategory.value,
-      status: filterStatus.value,
-      page: currentPage.value,
-      per_page: PER_PAGE,
-    })
-  } catch (error) {
-    toast.error(error.message)
-  }
+const isLowStock = (m) => {
+  const threshold = toNumber(m.reorder_level ?? m.min_stock) || 0
+  return stockOf(m) <= threshold
 }
 
-function goPage(page) {
-  currentPage.value = page
-  load()
-}
+const filtered = computed(() =>
+  meds.value.filter((m) => {
+    const q = search.value.toLowerCase()
+    const matchSearch = !q || (m.name && m.name.toLowerCase().includes(q)) || catName(m).toLowerCase().includes(q)
+    const matchFilter = !filter.value || (filter.value === 'low' ? isLowStock(m) : !isLowStock(m))
+    const matchCategory = !filterCategory.value || String(m.category_id) === filterCategory.value
+    return matchSearch && matchFilter && matchCategory
+  })
+)
 
-let searchTimer = null
-watch(search, () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    currentPage.value = 1
-    load()
-  }, 300)
-})
+const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
+const start = computed(() => (currentPage.value - 1) * perPage + 1)
+const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
+const pagedMeds = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
 
-const loadCategories = async () => {
-  try {
-    await pharmacyStore.fetchCategories({ per_page: 100 })
-    categories.value = pharmacyStore.categories
-  } catch (error) {
-    toast.error(error.message)
-  }
-}
-
-const stockClass = (m) => {
-  const qty = m.stock_quantity ?? 0
-  const reorder = m.reorder_level ?? 0
-  if (qty <= 0) return 'out'
-  if (qty <= reorder) return 'low'
-  return 'ok'
-}
-
-onMounted(async () => {
-  loadCategories()
-  load()
-})
-
-const start = computed(() => (pharmacyStore.pagination.total === 0 ? 0 : (pharmacyStore.pagination.current_page - 1) * pharmacyStore.pagination.per_page + 1))
-const end = computed(() => Math.min(pharmacyStore.pagination.current_page * pharmacyStore.pagination.per_page, pharmacyStore.pagination.total))
-
-const totalStock = computed(() => pharmacyStore.medicines.reduce((sum, m) => sum + (m.stock_quantity || 0), 0))
-const lowStock = computed(() => pharmacyStore.medicines.filter((m) => (m.stock_quantity ?? 0) <= (m.reorder_level ?? 0)).length)
+const inStockCount = computed(() => meds.value.filter((m) => !isLowStock(m)).length)
+const lowStockCount = computed(() => meds.value.filter((m) => isLowStock(m)).length)
+const salesTotal = computed(() =>
+  sales.value.reduce((sum, s) => sum + (toNumber(s.total) || toNumber(s.amount) || 0), 0)
+)
 
 const metricCards = computed(() => [
-  { id: 'medicines', label: 'Medicines', value: pharmacyStore.pagination.total, icon: 'bi bi-capsule-pill', color: 'var(--primary)' },
-  { id: 'units-in-stock', label: 'Units in Stock', value: totalStock.value, icon: 'bi bi-box-seam', color: 'var(--success)' },
-  { id: 'low-stock', label: 'Low Stock', value: lowStock.value, icon: 'bi bi-exclamation-triangle', color: 'var(--warning)' },
+  { id: 'medicines', label: 'Medicines', value: meds.value.length, icon: 'bi bi-capsule', color: 'var(--primary)' },
+  { id: 'in-stock', label: 'In Stock', value: inStockCount.value, icon: 'bi bi-check2-circle', color: 'var(--success)' },
+  { id: 'low-stock', label: 'Low Stock', value: lowStockCount.value, icon: 'bi bi-exclamation-triangle', color: 'var(--danger)' },
+  { id: 'sales', label: 'Sales Total', value: sales.value.length ? formatCurrency(salesTotal.value) : '–', icon: 'bi bi-cash-coin', color: 'var(--teal)' },
 ])
 </script>
 
@@ -480,35 +479,21 @@ const metricCards = computed(() => [
   justify-content: flex-end;
 }
 
-.stock-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  padding: 2px 9px;
-  border-radius: 50px;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.stock-chip.ok {
-  color: var(--success-dark);
-  background: var(--success-soft);
-}
-
-.stock-chip.low {
-  color: var(--warning-dark);
-  background: var(--warning-soft);
-}
-
-.stock-chip.out {
-  color: var(--danger-dark);
-  background: var(--danger-soft);
-}
-
 .table-footer {
   border-top: 1px solid var(--border);
   padding-top: 0.85rem;
   padding-bottom: 0.85rem;
+}
+
+.form-error {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  font-size: 13px;
+  margin-bottom: 0.9rem;
 }
 </style>

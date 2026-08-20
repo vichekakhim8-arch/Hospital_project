@@ -1,109 +1,53 @@
 import api from './api'
 
-const BASE = '/pharmacy'
+/* ── Medicines ── */
+export const getMedicines = async (params = {}) => api.get('/pharmacy/medicines', { params })
 
-export const getDashboard = async () => {
-  const response = await api.get(`${BASE}/dashboard`)
-  return response.data
-}
+export const getMedicine = async (id) => api.get(`/pharmacy/medicines/${id}`)
 
-export const getMedicines = async (params = {}) => {
-  const response = await api.get(`${BASE}/medicines`, { params })
-  return response.data
-}
+export const createMedicine = async (payload) => api.post('/pharmacy/medicines', payload)
 
-export const getMedicine = async (id) => {
-  const response = await api.get(`${BASE}/medicines/${id}`)
-  return response.data
-}
+export const updateMedicine = async (id, payload) => api.put(`/pharmacy/medicines/${id}`, payload)
 
-export const createMedicine = async (payload) => {
-  const response = await api.post(`${BASE}/medicines`, payload)
-  return response.data
-}
+export const deleteMedicine = async (id) => api.delete(`/pharmacy/medicines/${id}`)
 
-export const updateMedicine = async (id, payload) => {
-  const response = await api.put(`${BASE}/medicines/${id}`, payload)
-  return response.data
-}
+/* ── Categories ── */
+export const getCategories = async (params = {}) => api.get('/pharmacy/categories', { params })
 
-export const deleteMedicine = async (id) => {
-  const response = await api.delete(`${BASE}/medicines/${id}`)
-  return response.data
-}
+export const createCategory = async (payload) => api.post('/pharmacy/categories', payload)
 
-export const getCategories = async (params = {}) => {
-  const response = await api.get(`${BASE}/categories`, { params })
-  return response.data
-}
+export const updateCategory = async (id, payload) => api.put(`/pharmacy/categories/${id}`, payload)
 
-export const createCategory = async (payload) => {
-  const response = await api.post(`${BASE}/categories`, payload)
-  return response.data
-}
+export const deleteCategory = async (id) => api.delete(`/pharmacy/categories/${id}`)
 
-export const updateCategory = async (id, payload) => {
-  const response = await api.put(`${BASE}/categories/${id}`, payload)
-  return response.data
-}
+/* ── Suppliers ── */
+export const getSuppliers = async (params = {}) => api.get('/pharmacy/suppliers', { params })
 
-export const deleteCategory = async (id) => {
-  const response = await api.delete(`${BASE}/categories/${id}`)
-  return response.data
-}
+export const createSupplier = async (payload) => api.post('/pharmacy/suppliers', payload)
 
-export const getSuppliers = async (params = {}) => {
-  const response = await api.get(`${BASE}/suppliers`, { params })
-  return response.data
-}
+export const updateSupplier = async (id, payload) => api.put(`/pharmacy/suppliers/${id}`, payload)
 
-export const createSupplier = async (payload) => {
-  const response = await api.post(`${BASE}/suppliers`, payload)
-  return response.data
-}
+export const deleteSupplier = async (id) => api.delete(`/pharmacy/suppliers/${id}`)
 
-export const updateSupplier = async (id, payload) => {
-  const response = await api.put(`${BASE}/suppliers/${id}`, payload)
-  return response.data
-}
+/* ── Stock ── */
+export const getStock = async (params = {}) => api.get('/pharmacy/stock', { params })
 
-export const deleteSupplier = async (id) => {
-  const response = await api.delete(`${BASE}/suppliers/${id}`)
-  return response.data
-}
+export const adjustStock = async (id, payload) => api.post(`/pharmacy/stock/${id}/adjust`, payload)
 
-export const getStock = async (params = {}) => {
-  const response = await api.get(`${BASE}/stock`, { params })
-  return response.data
-}
+/* ── Sales / POS ── */
+export const getSales = async (params = {}) => api.get('/pharmacy/sales', { params })
 
-export const addStock = async (payload) => {
-  const response = await api.post(`${BASE}/stock`, payload)
-  return response.data
-}
+export const createSale = async (payload) => api.post('/pharmacy/sales', payload)
 
-export const getSales = async (params = {}) => {
-  const response = await api.get(`${BASE}/sales`, { params })
-  return response.data
-}
+export const getSale = async (id) => api.get(`/pharmacy/sales/${id}`)
 
-export const getSale = async (id) => {
-  const response = await api.get(`${BASE}/sales/${id}`)
-  return response.data
-}
+/* ── Prescriptions (pharmacy side) ── */
+export const getPrescriptions = async (params = {}) => api.get('/pharmacy/prescriptions', { params })
 
-export const createSale = async (payload) => {
-  const response = await api.post(`${BASE}/sales`, payload)
-  return response.data
-}
+export const dispensePrescription = async (id, payload) =>
+  api.post(`/pharmacy/prescriptions/${id}/dispense`, payload)
 
-export const getPayments = async (params = {}) => {
-  const response = await api.get(`${BASE}/payments`, { params })
-  return response.data
-}
-
-export const pharmacyService = {
-  getDashboard,
+export default {
   getMedicines,
   getMedicine,
   createMedicine,
@@ -118,11 +62,10 @@ export const pharmacyService = {
   updateSupplier,
   deleteSupplier,
   getStock,
-  addStock,
+  adjustStock,
   getSales,
-  getSale,
   createSale,
-  getPayments,
+  getSale,
+  getPrescriptions,
+  dispensePrescription,
 }
-
-export default pharmacyService

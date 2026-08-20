@@ -6,26 +6,52 @@ const props = defineProps({
   icon: { type: String, default: '' },
 })
 
+/* Keys are normalized (lowercase) so any casing from the API matches. */
 const STATUS_MAP = {
-  Active: { cls: 'badge-success', icon: 'bi bi-check-circle' },
-  Admitted: { cls: 'badge-info', icon: 'bi bi-hospital' },
-  Discharged: { cls: 'badge-muted', icon: 'bi bi-box-arrow-down' },
-  Pending: { cls: 'badge-warning', icon: 'bi bi-hourglass-split' },
-  Confirmed: { cls: 'badge-success', icon: 'bi bi-check-circle' },
-  Completed: { cls: 'badge-info', icon: 'bi bi-check2-circle' },
-  Cancelled: { cls: 'badge-danger', icon: 'bi bi-x-circle' },
-  Critical: { cls: 'badge-danger', icon: 'bi bi-exclamation-triangle' },
-  Inactive: { cls: 'badge-muted', icon: 'bi bi-circle' },
-  'In Stock': { cls: 'badge-success', icon: 'bi bi-box-seam' },
-  Low: { cls: 'badge-danger', icon: 'bi bi-exclamation-triangle' },
-  'On Duty': { cls: 'badge-success', icon: 'bi bi-patch-check' },
-  'On Leave': { cls: 'badge-warning', icon: 'bi bi-pause-circle' },
-  Offline: { cls: 'badge-muted', icon: 'bi bi-power' },
-  Available: { cls: 'badge-success', icon: 'bi bi-circle-fill' },
-  Busy: { cls: 'badge-danger', icon: 'bi bi-circle-fill' },
+  active: { cls: 'badge-success', icon: 'bi bi-check-circle' },
+  admitted: { cls: 'badge-info', icon: 'bi bi-hospital' },
+  discharged: { cls: 'badge-info', icon: 'bi bi-box-arrow-down' },
+  pending: { cls: 'badge-warning', icon: 'bi bi-hourglass-split' },
+  confirmed: { cls: 'badge-success', icon: 'bi bi-check-circle' },
+  completed: { cls: 'badge-success', icon: 'bi bi-check2-circle' },
+  cancelled: { cls: 'badge-danger', icon: 'bi bi-x-circle' },
+  critical: { cls: 'badge-danger', icon: 'bi bi-exclamation-triangle' },
+  inactive: { cls: 'badge-muted', icon: 'bi bi-circle' },
+  'in stock': { cls: 'badge-success', icon: 'bi bi-box-seam' },
+  'out of stock': { cls: 'badge-danger', icon: 'bi bi-box-seam' },
+  low: { cls: 'badge-warning', icon: 'bi bi-exclamation-triangle' },
+  'on duty': { cls: 'badge-success', icon: 'bi bi-patch-check' },
+  'on leave': { cls: 'badge-warning', icon: 'bi bi-pause-circle' },
+  offline: { cls: 'badge-muted', icon: 'bi bi-power' },
+  available: { cls: 'badge-success', icon: 'bi bi-circle-fill' },
+  busy: { cls: 'badge-warning', icon: 'bi bi-circle-fill' },
+  paid: { cls: 'badge-success', icon: 'bi bi-check-circle' },
+  unpaid: { cls: 'badge-warning', icon: 'bi bi-hourglass-split' },
+  overdue: { cls: 'badge-danger', icon: 'bi bi-exclamation-triangle' },
+  refunded: { cls: 'badge-muted', icon: 'bi bi-arrow-counterclockwise' },
+  approved: { cls: 'badge-success', icon: 'bi bi-check-circle' },
+  rejected: { cls: 'badge-danger', icon: 'bi bi-x-circle' },
+  'in progress': { cls: 'badge-info', icon: 'bi bi-arrow-repeat' },
+  scheduled: { cls: 'badge-info', icon: 'bi bi-calendar-check' },
+  waiting: { cls: 'badge-warning', icon: 'bi bi-hourglass-split' },
+  registered: { cls: 'badge-info', icon: 'bi bi-person-check' },
+  dispensed: { cls: 'badge-success', icon: 'bi bi-capsule' },
+  delivered: { cls: 'badge-success', icon: 'bi bi-box-seam' },
+  ready: { cls: 'badge-success', icon: 'bi bi-clipboard2-check' },
+  new: { cls: 'badge-info', icon: 'bi bi-stars' },
+  served: { cls: 'badge-success', icon: 'bi bi-check2-circle' },
+  'in consultation': { cls: 'badge-info', icon: 'bi bi-person-video3' },
+  open: { cls: 'badge-success', icon: 'bi bi-unlock' },
+  closed: { cls: 'badge-muted', icon: 'bi bi-lock' },
+  enabled: { cls: 'badge-success', icon: 'bi bi-check-circle' },
+  disabled: { cls: 'badge-muted', icon: 'bi bi-circle' },
 }
 
-const resolved = computed(() => STATUS_MAP[props.status] || { cls: 'badge-muted', icon: '' })
+const resolved = computed(() => {
+  const key = String(props.status || '').trim().toLowerCase()
+  return STATUS_MAP[key] || { cls: 'badge-muted', icon: '' }
+})
+
 const iconClass = computed(() => props.icon || resolved.value.icon)
 </script>
 

@@ -1,4 +1,6 @@
 <script setup>
+import CardThemeSwitcher from './CardThemeSwitcher.vue'
+
 defineProps({
   title: { type: String, required: true },
   subtitle: { type: String, default: '' },
@@ -12,6 +14,7 @@ defineProps({
       <p v-if="subtitle" class="page-subtitle">{{ subtitle }}</p>
     </div>
     <div class="page-actions">
+      <CardThemeSwitcher />
       <slot name="actions" />
     </div>
   </header>

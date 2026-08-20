@@ -1,322 +1,232 @@
 <template>
   <div class="page">
-    <PageHeader title="Permissions" subtitle="Fine-grained access control across the system.">
+    <PageHeader title="Permissions" subtitle="Role-based access control matrix.">
       <template #actions>
-        <button class="btn btn-primary" type="button" @click="openForm()">
-          <i class="bi bi-plus-circle" aria-hidden="true"></i>
-          New Permission
+        <button class="btn btn-outline" type="button" @click="resetMatrix" :disabled="loading">
+          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+          Reset
+        </button>
+        <button class="btn btn-primary" type="button" @click="saveChanges" :disabled="saving || loading">
+          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
+          <i v-else class="bi bi-check2-circle" aria-hidden="true"></i>
+          Save Changes
         </button>
       </template>
     </PageHeader>
 
-    <!-- Stat strip -->
-    <DraggableStatGrid :cards="metricCards" storage-key="admin-permissions-card-order" />
-
-    <!-- Toolbar -->
-    <div class="toolbar">
-      <SearchInput v-model="search" placeholder="Search permissions…" label="Search permissions" />
-      <select class="form-select" v-model="filterGroup" aria-label="Filter by group" @change="onFilterChange">
-        <option value="">All Groups</option>
-        <option v-for="g in groups" :key="g" :value="g">{{ statusLabel(g) }}</option>
-      </select>
-      <button v-if="hasActiveFilters" class="reset-filters" type="button" @click="resetFilters">
-        <i class="bi bi-x-circle" aria-hidden="true"></i>
-        Clear Filters
-      </button>
-    </div>
-
-    <!-- Grouped matrix -->
-    <div class="card view-fade">
-      <LoadingState v-if="userStore.loading" text="Loading permissions…" :rows="4" />
-      <div v-else class="card-pad">
-        <div v-if="groupedPermissions.length === 0" class="card card-pad">
-          <EmptyState icon="bi bi-key" title="No permissions found" message="Try adjusting your search or create a new permission.">
-            <button class="btn btn-outline btn-sm" type="button" @click="openForm()">New Permission</button>
-          </EmptyState>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3>Access Matrix</h3>
+          <span class="sub">Toggle permissions per role</span>
         </div>
-
-        <div v-for="group in groupedPermissions" :key="group.group" class="perm-group">
-          <div class="perm-group-head">
-            <span class="perm-group-name"><i class="bi bi-folder2-open" aria-hidden="true"></i> {{ statusLabel(group.group) }}</span>
-            <span class="perm-count">{{ group.items.length }}</span>
-          </div>
-          <div class="perm-grid">
-            <div v-for="p in group.items" :key="p.id" class="perm-chip">
-              <div class="perm-chip-name">{{ p.name }}</div>
-              <div class="perm-chip-slug">{{ p.slug || '—' }}</div>
-              <div class="row-actions">
-                <IconButton icon="bi bi-pencil" label="Edit permission" @click="openForm(p)" />
-                <IconButton icon="bi bi-trash" label="Delete permission" tone="danger" @click="openDelete(p)" />
-              </div>
-            </div>
-          </div>
-        </div>
+        <SearchInput v-model="search" placeholder="Filter permission…" label="Filter permissions" />
       </div>
-    </div>
 
-    <!-- Add / Edit modal -->
-    <AppModal v-model="showForm" :title="editing ? 'Edit Permission' : 'New Permission'">
-      <form @submit.prevent="savePermission" novalidate>
-        <div class="form-group">
-          <label class="form-label" for="p-name">Name</label>
-          <input id="p-name" class="form-control" :class="{ 'is-invalid': errors.name }" v-model="form.name" placeholder="e.g. View patients" />
-          <div v-if="errors.name" class="invalid-feedback"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ errors.name }}</div>
+      <LoadingState v-if="loading" :rows="5" />
+      <ErrorState v-else-if="error" :message="error" @retry="fetchPermissions" />
+      <template v-else-if="roles.length && filteredGroups.length">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="position: sticky; left: 0; background: var(--surface-2); z-index: 2">Module / Permission</th>
+                <th v-for="role in roles" :key="role" class="text-center">{{ role }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="group in filteredGroups" :key="group.module">
+                <tr class="group-row">
+                  <td :colspan="roles.length + 1" class="group-cell">
+                    <i class="bi" :class="group.icon" aria-hidden="true"></i> {{ group.module }}
+                  </td>
+                </tr>
+                <tr v-for="perm in group.permissions" :key="group.module + perm.key">
+                  <td class="perm-cell">
+                    <div class="cell-user">
+                      <i class="bi bi-dot" style="color: var(--primary)" aria-hidden="true"></i>
+                      <div>
+                        <div class="name" style="font-size: 13.5px">{{ perm.label }}</div>
+                        <div class="meta">{{ perm.key }}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td v-for="role in roles" :key="role" class="text-center">
+                    <label class="switch" :aria-label="`${perm.label} — ${role}`">
+                      <input type="checkbox" :checked="isEnabled(perm, role)" @change="toggle(perm, role)" />
+                      <span class="slider"></span>
+                    </label>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
         </div>
-        <div class="grid grid-2">
-          <div class="form-group">
-            <label class="form-label" for="p-slug">Slug</label>
-            <input id="p-slug" class="form-control" v-model="form.slug" placeholder="e.g. view-patients" />
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="p-group">Group</label>
-            <input id="p-group" class="form-control" v-model="form.group" list="group-options" placeholder="e.g. Patients" />
-            <datalist id="group-options">
-              <option v-for="g in groups" :key="g" :value="g" />
-            </datalist>
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="p-desc">Description</label>
-          <textarea id="p-desc" class="form-control" rows="2" v-model="form.description" placeholder="What does this permission allow?"></textarea>
-        </div>
-      </form>
-
-      <template #footer>
-        <button type="button" class="btn btn-ghost" @click="showForm = false" :disabled="saving">Cancel</button>
-        <button type="button" class="btn btn-primary" @click="savePermission" :disabled="saving">
-          <span v-if="saving" class="btn-spinner" aria-hidden="true"></span>
-          <i v-else class="bi bi-check2" aria-hidden="true"></i>
-          {{ editing ? 'Save Changes' : 'Create Permission' }}
-        </button>
       </template>
-    </AppModal>
-
-    <!-- Delete confirmation -->
-    <ConfirmDialog
-      v-model="showDelete"
-      title="Delete permission?"
-      :message="`This will permanently delete the ${deleteTarget?.name || 'permission'} permission. This action cannot be undone.`"
-      confirm-text="Delete"
-      @confirm="confirmDelete"
-    />
+      <EmptyState
+        v-else-if="!roles.length"
+        icon="bi bi-shield-lock"
+        title="No roles in the matrix"
+        message="The permissions endpoint did not return any roles. Once the backend exposes role/permission data it will appear here."
+      />
+      <EmptyState
+        v-else
+        icon="bi bi-search"
+        title="No permissions match"
+        message="Try a different search term."
+      />
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
-import { useUserStore } from '../../stores/userStore'
 import PageHeader from '../../components/common/PageHeader.vue'
-import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
-import IconButton from '../../components/common/IconButton.vue'
-import EmptyState from '../../components/common/EmptyState.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
-import AppModal from '../../components/common/AppModal.vue'
-import ConfirmDialog from '../../components/common/ConfirmDialog.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { getPermissions, updatePermissions } from '../../services/permissionService'
 
 const toast = useToast()
-const userStore = useUserStore()
-
-const statusLabel = (s) => {
-  const str = String(s || '').trim()
-  if (!str) return str
-  return str
-    .split(/[\s_-]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-}
 
 const search = ref('')
-const filterGroup = ref('')
-
 const saving = ref(false)
-const showForm = ref(false)
-const showDelete = ref(false)
-const editing = ref(null)
-const deleteTarget = ref(null)
-const errors = ref({})
+const loading = ref(false)
+const error = ref('')
 
-const form = ref(blankForm())
+const groups = ref([])
+const roles = ref([])
 
-function blankForm() {
-  return { name: '', slug: '', group: '', description: '' }
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
 }
 
-const groups = computed(() => {
-  const set = new Set()
-  userStore.permissions.forEach((p) => {
-    if (p.group) set.add(p.group)
-  })
-  return [...set].sort()
-})
-
-const filteredPermissions = computed(() => {
-  const q = search.value.toLowerCase()
-  return userStore.permissions.filter((p) => {
-    const matchSearch = !q || String(p.name).toLowerCase().includes(q) || String(p.slug || '').toLowerCase().includes(q)
-    const matchGroup = !filterGroup.value || p.group === filterGroup.value
-    return matchSearch && matchGroup
-  })
-})
-
-const groupedPermissions = computed(() =>
-  groups.value
-    .map((g) => ({ group: g, items: filteredPermissions.value.filter((p) => p.group === g) }))
-    .filter((g) => g.items.length)
-)
-
-function openForm(p) {
-  editing.value = p ? p.id : null
-  form.value = p ? { name: p.name || '', slug: p.slug || '', group: p.group || '', description: p.description || '' } : blankForm()
-  errors.value = {}
-  showForm.value = true
+function normalizeRoleName(r) {
+  if (typeof r === 'object' && r) return r.name || r.label || r.key || String(r.id ?? '')
+  return String(r)
 }
 
-async function savePermission() {
-  if (saving.value) return
-  if (!form.value.name.trim()) {
-    errors.value = { name: 'Permission name is required' }
-    return
+const iconFor = (module) => {
+  const key = String(module).toLowerCase()
+  if (key.includes('dashboard')) return 'bi bi-house'
+  if (key.includes('patient')) return 'bi bi-people'
+  if (key.includes('appointment')) return 'bi bi-calendar'
+  if (key.includes('pharmacy')) return 'bi bi-capsule'
+  if (key.includes('laboratory') || key.includes('lab')) return 'bi bi-flask'
+  if (key.includes('billing')) return 'bi bi-receipt'
+  if (key.includes('setting')) return 'bi bi-gear'
+  if (key.includes('report')) return 'bi bi-clipboard-data'
+  if (key.includes('user') || key.includes('role')) return 'bi bi-person-badge'
+  return 'bi bi-shield-check'
+}
+
+async function fetchPermissions() {
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await getPermissions()
+    const list = toList(res)
+    const roleSet = new Set()
+    if (Array.isArray(res?.roles)) res.roles.forEach((r) => roleSet.add(normalizeRoleName(r)))
+    const moduleMap = new Map()
+    list.forEach((p) => {
+      const module = p.module || p.group || p.feature || 'Other'
+      const key = p.key || p.slug || p.name || String(p.id ?? '')
+      const label = p.label || p.name || key
+      if (!moduleMap.has(module)) moduleMap.set(module, [])
+      const entry = { key, label, roles: new Set() }
+      const assigned = p.roles
+      if (Array.isArray(assigned)) {
+        assigned.forEach((r) => {
+          const name = normalizeRoleName(r)
+          roleSet.add(name)
+          entry.roles.add(name)
+        })
+      }
+      moduleMap.get(module).push(entry)
+    })
+    groups.value = [...moduleMap.entries()].map(([module, perms]) => ({
+      module,
+      icon: iconFor(module),
+      permissions: perms,
+    }))
+    roles.value = roleSet.size ? [...roleSet] : []
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
   }
+}
+
+onMounted(fetchPermissions)
+
+const isEnabled = (perm, role) => perm.roles.has(role)
+
+const toggle = (perm, role) => {
+  if (perm.roles.has(role)) perm.roles.delete(role)
+  else perm.roles.add(role)
+}
+
+function resetMatrix() {
+  fetchPermissions()
+  toast.info('Permission matrix reset from server')
+}
+
+async function saveChanges() {
+  if (saving.value) return
   saving.value = true
   try {
-    const payload = {
-      name: form.value.name,
-      slug: form.value.slug || form.value.name.toLowerCase().trim().replace(/\s+/g, '-'),
-      group: form.value.group,
-      description: form.value.description,
-    }
-    if (editing.value) {
-      await userStore.editPermission(editing.value, payload)
-      toast.success('Permission updated successfully')
-    } else {
-      await userStore.addPermission(payload)
-      toast.success('Permission created')
-    }
-    showForm.value = false
-    load()
-  } catch (error) {
-    toast.error(error.message)
+    const permissions = []
+    groups.value.forEach((g) =>
+      g.permissions.forEach((p) => {
+        permissions.push({ module: g.module, key: p.key, label: p.label, roles: [...p.roles] })
+      })
+    )
+    await updatePermissions({ permissions })
+    toast.success('Permissions saved successfully')
+    await fetchPermissions()
+  } catch (e) {
+    toast.error(e.message)
   } finally {
     saving.value = false
   }
 }
 
-function openDelete(p) {
-  deleteTarget.value = p
-  showDelete.value = true
-}
-
-async function confirmDelete() {
-  try {
-    await userStore.removePermission(deleteTarget.value.id)
-    toast.success(`Permission ${deleteTarget.value.name} deleted`)
-    showDelete.value = false
-    deleteTarget.value = null
-    load()
-  } catch (error) {
-    toast.error(error.message)
-  }
-}
-
-const resetFilters = () => {
-  search.value = ''
-  filterGroup.value = ''
-}
-
-const hasActiveFilters = computed(() => Boolean(search.value || filterGroup.value))
-
-function onFilterChange() {
-  // computed handles filtering reactively
-}
-
-const load = async () => {
-  try {
-    await userStore.fetchPermissions({ per_page: 100 })
-  } catch (error) {
-    toast.error(error.message)
-  }
-}
-
-let searchTimer = null
-watch(search, () => {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {}, 300)
+const filteredGroups = computed(() => {
+  const q = search.value.toLowerCase()
+  if (!q) return groups.value
+  return groups.value
+    .map((g) => ({
+      ...g,
+      permissions: g.permissions.filter(
+        (p) => p.label.toLowerCase().includes(q) || p.key.toLowerCase().includes(q) || g.module.toLowerCase().includes(q)
+      ),
+    }))
+    .filter((g) => g.permissions.length)
 })
-
-onMounted(load)
-
-const metricCards = computed(() => [
-  { id: 'permissions', label: 'Permissions', value: userStore.permissions.length, icon: 'bi bi-key', color: 'var(--primary)' },
-  { id: 'groups', label: 'Groups', value: groups.value.length, icon: 'bi bi-folder2-open', color: 'var(--success)' },
-])
 </script>
 
 <style scoped>
-.perm-group {
-  margin-bottom: 1.5rem;
-}
-
-.perm-group:last-child {
-  margin-bottom: 0;
-}
-
-.perm-group-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.6rem;
-}
-
-.perm-group-name {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-strong);
-  text-transform: capitalize;
-}
-
-.perm-count {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-muted);
+.group-row td {
   background: var(--surface-2);
-  border-radius: 50px;
-  padding: 1px 9px;
 }
 
-.perm-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 0.7rem;
-}
-
-.perm-chip {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.7rem 0.85rem;
-  background: var(--surface);
-  transition: border-color var(--transition), box-shadow var(--transition);
-}
-
-.perm-chip:hover {
-  border-color: var(--gray-300);
-  box-shadow: var(--shadow-xs);
-}
-
-.perm-chip-name {
-  font-size: 13.5px;
+.group-cell {
   font-weight: 600;
   color: var(--text-strong);
+  font-size: 13px;
+  padding: 0.6rem 1.1rem;
 }
 
-.perm-chip-slug {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  font-family: var(--font-mono, monospace);
-  margin-bottom: 0.35rem;
+.group-cell i {
+  color: var(--primary);
+  margin-right: 0.4rem;
+}
+
+.perm-cell {
+  padding-left: 1.6rem;
 }
 </style>

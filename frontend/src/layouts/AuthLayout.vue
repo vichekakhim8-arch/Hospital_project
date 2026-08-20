@@ -24,9 +24,9 @@ import { RouterView } from 'vue-router'
   padding: 1.5rem;
   overflow-y: auto;
   background:
-    radial-gradient(1100px 560px at 100% -10%, rgba(37, 99, 235, 0.10), transparent 60%),
-    radial-gradient(820px 460px at -10% 110%, rgba(37, 99, 235, 0.08), transparent 55%),
-    linear-gradient(145deg, #eef2f9 0%, #f8fafc 100%);
+    radial-gradient(1100px 560px at 100% -10%, rgba(2, 132, 199, 0.10), transparent 60%),
+    radial-gradient(820px 460px at -10% 110%, rgba(13, 148, 136, 0.10), transparent 55%),
+    linear-gradient(145deg, #f2f7fb 0%, #ffffff 100%);
   font-family: var(--font);
 }
 
@@ -50,7 +50,7 @@ import { RouterView } from 'vue-router'
 .auth-blob--1 {
   width: 340px;
   height: 340px;
-  background: rgba(37, 99, 235, 0.22);
+  background: rgba(2, 132, 199, 0.22);
   top: -120px;
   right: -80px;
 }

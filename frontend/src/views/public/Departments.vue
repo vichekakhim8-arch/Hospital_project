@@ -1,116 +1,256 @@
-﻿<template>
-  <div class="Departments page-container">
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Our Departments</h1>
-        <p class="page-subtitle">Explore the specialized care units at our hospital.</p>
-      </div>
+<template>
+  <RouterLink :to="`/departments/${department.id}`" class="department-card">
+    <!-- Icon / Emblem -->
+    <div class="department-card__icon" :style="{ background: department.color || 'var(--medical-500)' }">
+      <i :class="department.icon || 'bi bi-building'" aria-hidden="true"></i>
     </div>
 
-    <AppLoader v-if="loading" text="Loading departments..." />
-
-    <div v-else-if="departments.length" class="grid grid-3">
-      <RouterLink
-        v-for="dept in departments"
-        :key="dept.id"
-        :to="`/departments/${dept.id}`"
-        class="card card-hover dept-card"
-      >
-        <div class="dept-head">
-          <div class="dept-icon" :style="dept.color ? { background: dept.color } : {}">
-            <i :class="dept.icon || 'bi bi-diagram-3'" aria-hidden="true"></i>
-          </div>
-          <span class="badge badge-primary" v-if="dept.doctors_count">
-            {{ dept.doctors_count }} {{ dept.doctors_count === 1 ? 'Doctor' : 'Doctors' }}
-          </span>
-        </div>
-        <h3 class="dept-name">{{ dept.name }}</h3>
-        <p class="dept-desc">{{ dept.description }}</p>
-        <span class="dept-link">View department <i class="bi bi-arrow-right" aria-hidden="true"></i></span>
-      </RouterLink>
+    <!-- Content -->
+    <div class="department-card__body">
+      <h3 class="department-card__title">{{ department.name }}</h3>
+      <p class="department-card__desc">{{ department.description || t('publicViews.departments.fallbackDesc') }}</p>
     </div>
 
-    <div v-else class="card empty-state">
-      <i class="bi bi-diagram-3" aria-hidden="true"></i>
-      <h4>No departments yet</h4>
-      <p>Department information will appear here once available.</p>
+    <!-- Footer: count + arrow -->
+    <div class="department-card__footer">
+      <span class="department-card__count">
+        <i class="bi bi-people" aria-hidden="true"></i>
+        {{ department.specialists || '—' }} {{ t('publicViews.departments.specialists') }}
+      </span>
+      <span class="department-card__arrow" aria-hidden="true">
+        <i class="bi bi-arrow-right"></i>
+      </span>
     </div>
-  </div>
+  </RouterLink>
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
-import { storeToRefs } from 'pinia'
-import { usePublicStore } from '../../stores/publicStore'
-import { useToast } from 'vue-toastification'
-import AppLoader from '../../components/common/AppLoader.vue'
+import { useI18n } from 'vue-i18n'
 
-const publicStore = usePublicStore()
-const toast = useToast()
+const { t } = useI18n()
 
-const { departments, loading } = storeToRefs(publicStore)
-
-onMounted(() => {
-  publicStore.fetchDepartments().catch((e) => toast.error(e.message))
+defineProps({
+  department: {
+    type: Object,
+    required: true,
+    validator: (value) => {
+      return value.id && value.name
+    },
+  },
 })
 </script>
 
 <style scoped>
-.page-container {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 3rem 1.5rem;
-}
-
-.page-header {
-  margin-bottom: 1.5rem;
-}
-
-.dept-card {
-  padding: 1.5rem;
+/* ──────────────────────────────────────────────
+   DEPARTMENT CARD
+   ────────────────────────────────────────────── */
+.department-card {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  background: #ffffff;
+  border: 1px solid var(--ink-100, #eceef2);
+  border-radius: var(--radius, 16px);
+  padding: 1.5rem 1.5rem 1.25rem;
   text-decoration: none;
+  color: inherit;
+  transition: border-color var(--transition), box-shadow var(--transition), transform var(--transition);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(16, 24, 40, 0.05));
+  position: relative;
+  overflow: hidden;
+  min-height: 180px;
 }
 
-.dept-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.35rem;
+/* Hover effect */
+.department-card:hover {
+  border-color: var(--medical-200, #baddfd);
+  box-shadow: var(--shadow-md, 0 4px 12px rgba(16, 24, 40, 0.08));
+  transform: translateY(-4px);
 }
 
-.dept-icon {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: var(--primary-gradient);
-  color: #fff;
+.department-card:active {
+  transform: translateY(0);
+}
+
+/* Decorative accent line (top) */
+.department-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--department-accent, var(--medical-500, #2a7de1));
+  border-radius: var(--radius) var(--radius) 0 0;
+  opacity: 0.6;
+  transition: opacity var(--transition);
+}
+
+.department-card:hover::before {
+  opacity: 1;
+}
+
+/* ── Icon ── */
+.department-card__icon {
+  flex-shrink: 0;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.3rem;
+  font-size: 1.25rem;
+  color: #ffffff;
+  margin-bottom: 1rem;
+  transition: transform var(--transition);
 }
 
-.dept-name {
+.department-card:hover .department-card__icon {
+  transform: scale(1.05);
+}
+
+/* ── Body ── */
+.department-card__body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.department-card__title {
+  font-family: var(--font-display, 'Playfair Display', Georgia, serif);
   font-size: 1.05rem;
   font-weight: 700;
-  color: var(--text-strong);
+  color: var(--ink-900, #2a2f3d);
+  margin: 0 0 0.35rem 0;
+  line-height: 1.3;
 }
 
-.dept-desc {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  line-height: 1.55;
+.department-card__desc {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--ink-500, #69748e);
   margin: 0;
   flex: 1;
 }
 
-.dept-link {
-  color: var(--primary);
-  font-size: 0.83rem;
-  font-weight: 600;
+/* ── Footer ── */
+.department-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--ink-100, #eceef2);
+}
+
+.department-card__count {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ink-400, #8791a8);
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.department-card__count i {
+  font-size: 0.9em;
+}
+
+.department-card__arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--medical-50, #f0f7ff);
+  color: var(--medical-600, #1a5fc7);
+  font-size: 0.875rem;
+  transition: background var(--transition), transform var(--transition);
+}
+
+.department-card:hover .department-card__arrow {
+  background: var(--medical-600, #1a5fc7);
+  color: #ffffff;
+  transform: translateX(2px);
+}
+
+/* ──────────────────────────────────────────────
+   DARK MODE OVERRIDES
+   ────────────────────────────────────────────── */
+.dark .department-card {
+  background: #111a2e;
+  border-color: #1e293b;
+}
+
+.dark .department-card:hover {
+  border-color: #334155;
+}
+
+.dark .department-card__title {
+  color: #e2e8f0;
+}
+
+.dark .department-card__desc {
+  color: #94a3b8;
+}
+
+.dark .department-card__footer {
+  border-color: #1e293b;
+}
+
+.dark .department-card__count {
+  color: #64748b;
+}
+
+.dark .department-card__arrow {
+  background: #1e293b;
+}
+
+/* ──────────────────────────────────────────────
+   RESPONSIVE TWEAKS
+   ────────────────────────────────────────────── */
+@media (max-width: 480px) {
+  .department-card {
+    padding: 1.25rem 1rem 1rem;
+    min-height: 150px;
+  }
+
+  .department-card__icon {
+    width: 2.75rem;
+    height: 2.75rem;
+    font-size: 1rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .department-card__title {
+    font-size: 0.95rem;
+  }
+
+  .department-card__desc {
+    font-size: 0.8rem;
+  }
+
+  .department-card__footer {
+    margin-top: 0.75rem;
+    padding-top: 0.625rem;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .department-card {
+    padding: 1.5rem 1.25rem 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .department-card {
+    transition: none;
+  }
+  .department-card:hover {
+    transform: none;
+  }
+  .department-card__arrow {
+    transition: none;
+  }
 }
 </style>

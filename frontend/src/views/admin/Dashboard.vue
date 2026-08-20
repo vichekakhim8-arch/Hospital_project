@@ -16,22 +16,20 @@
       </template>
     </DashboardHeader>
 
-    <AppLoader v-if="!dashboard" text="Loading dashboard…" />
+    <LoadingState v-if="loading" :rows="6" />
+    <ErrorState v-else-if="error" :message="error" @retry="fetchDashboard" />
 
     <template v-else>
-      <DashboardToolbar
-        v-model:search="searchQuery"
-        v-model:category="activeCategory"
-        :categories="categories"
-        v-model:view="gridView"
-        view-storage-key="admin-dashboard-view"
-      />
-
       <DraggableStatGrid
-        :cards="filteredCards"
+        v-if="stats.length"
+        :cards="stats"
         storage-key="admin-dashboard-card-order"
-        :view="gridView"
-        :search="searchQuery"
+      />
+      <EmptyState
+        v-else
+        icon="bi bi-graph-up"
+        title="No metrics available"
+        message="No dashboard metrics were returned by the API."
       />
 
       <section class="panel-grid top-grid">
@@ -41,10 +39,14 @@
               <p class="panel-kicker">Patient flow</p>
               <h2>Appointments overview</h2>
             </div>
-            <span class="pill neutral">Last 7 days</span>
+            <span class="pill neutral">{{ selectedRange }}</span>
           </div>
-          <div class="chart-box">
+          <div v-if="appointmentSeries.labels.length && appointmentSeries.values.length" class="chart-box">
             <canvas ref="lineChartRef" aria-label="Appointments overview chart" role="img"></canvas>
+          </div>
+          <div v-else class="empty-state">
+            <i class="bi bi-graph-down" aria-hidden="true"></i>
+            <p>No appointment trends for this period.</p>
           </div>
         </div>
 
@@ -79,11 +81,15 @@
           <div class="panel-head">
             <div>
               <p class="panel-kicker">Distribution</p>
-              <h2>Appointments by status</h2>
+              <h2>Appointments by department</h2>
             </div>
           </div>
-          <div class="donut-wrap">
-            <canvas ref="doughnutChartRef" aria-label="Appointments by status chart" role="img"></canvas>
+          <div v-if="deptDist.values.length" class="donut-wrap">
+            <canvas ref="doughnutChartRef" aria-label="Appointments by department chart" role="img"></canvas>
+          </div>
+          <div v-else class="empty-state">
+            <i class="bi bi-pie-chart" aria-hidden="true"></i>
+            <p>No department distribution data available.</p>
           </div>
         </div>
 
@@ -93,7 +99,7 @@
               <p class="panel-kicker">Staff</p>
               <h2>Doctor availability</h2>
             </div>
-            <button class="mini-link" type="button" @click="goTo('doctors')">View roster</button>
+            <button class="mini-link" type="button">Schedule</button>
           </div>
 
           <div class="doctor-list">
@@ -103,7 +109,11 @@
                 <strong>{{ doctor.name }}</strong>
                 <span>{{ doctor.specialty }}</span>
               </div>
-              <StatusBadge :status="doctor.available ? 'Available' : 'Busy'" />
+              <StatusBadge :status="doctor.status" />
+            </div>
+            <div v-if="!doctors.length" class="empty-state">
+              <i class="bi bi-person-badge" aria-hidden="true"></i>
+              <p>No doctors available.</p>
             </div>
           </div>
         </div>
@@ -116,10 +126,10 @@
               <p class="panel-kicker">Live feed</p>
               <h2>Recent activities</h2>
             </div>
-            <button class="mini-link" type="button" @click="goTo('appointments')">View all</button>
+            <button class="mini-link" type="button">View all</button>
           </div>
 
-          <div class="activity-table-wrap">
+          <div v-if="recentActivities.length" class="activity-table-wrap">
             <table class="data-table responsive">
               <thead>
                 <tr>
@@ -142,16 +152,12 @@
                     <StatusBadge :status="activity.status" />
                   </td>
                 </tr>
-                <tr v-if="!recentActivities.length">
-                  <td colspan="5">
-                    <div class="empty-state">
-                      <i class="bi bi-clock-history" aria-hidden="true"></i>
-                      <p>No recent activity.</p>
-                    </div>
-                  </td>
-                </tr>
               </tbody>
             </table>
+          </div>
+          <div v-else class="empty-state">
+            <i class="bi bi-activity" aria-hidden="true"></i>
+            <p>No recent activity.</p>
           </div>
         </div>
 
@@ -178,114 +184,150 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
 import { useAuthStore } from '../../stores/authStore'
-import { useDoctorStore } from '../../stores/doctorStore'
-import api from '../../services/api'
-import { getGreeting, getTodayLabel, getInitials, formatCurrency } from '../../utils/formatters'
+import { getGreeting, getTodayLabel, getInitials } from '../../utils/formatters'
+import { getAdminDashboard } from '../../services/dashboardService'
 import DashboardHeader from '../../components/common/DashboardHeader.vue'
 import TimeRangeFilter from '../../components/common/TimeRangeFilter.vue'
-import DashboardToolbar from '../../components/common/DashboardToolbar.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
-import AppLoader from '../../components/common/AppLoader.vue'
+import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 
 const router = useRouter()
-const toast = useToast()
 const auth = useAuthStore()
-const doctorStore = useDoctorStore()
+const toast = useToast()
 
-const selectedRange = ref('This Week')
+const selectedRange = ref('This Month')
+const loading = ref(false)
+const error = ref('')
+const dashboard = ref({})
 
 const greeting = computed(() => getGreeting(auth.user?.name))
 const subtitle = computed(() => `Hospital operations overview — ${getTodayLabel()}`)
 
-const searchQuery = ref('')
-const activeCategory = ref('All')
-const gridView = ref('grid')
+const palette = ['#dbeafe', '#fef3c7', '#dcfce7', '#ede9fe', '#fce7f3', '#e0f2fe']
+const chartColors = ['#0284c7', '#0d9488', '#38bdf8', '#2dd4bf', '#64748b', '#94a3b8']
 
-const dashboard = ref(null)
+const toArray = (v) => (Array.isArray(v) ? v : [])
 
-const categories = computed(() => {
-  const groups = [...new Set(metricCards.value.map((card) => card.group).filter(Boolean))]
-  return ['All', ...groups]
+const periodParam = computed(() => {
+  const map = {
+    Today: 'today',
+    Yesterday: 'yesterday',
+    'This Month': 'month',
+    'Last Month': 'last_month',
+    'This Year': 'year',
+    'Last Year': 'last_year',
+  }
+  return map[selectedRange.value] || 'month'
 })
 
-const filteredCards = computed(() => {
-  if (activeCategory.value === 'All') return metricCards.value
-  return metricCards.value.filter((card) => card.group === activeCategory.value)
-})
-
-const exportDashboard = () => {
-  toast.info('Dashboard export is being prepared…')
+async function fetchDashboard() {
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await getAdminDashboard({ period: periodParam.value })
+    const data = res && typeof res === 'object' ? (res.data ?? res) : {}
+    dashboard.value = data && typeof data === 'object' ? data : {}
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    loading.value = false
+  }
 }
 
-const metricCards = computed(() => {
-  const d = dashboard.value
-  if (!d) return []
-  return [
-    { id: 'total-patients', label: 'Total Patients', value: d.total_patients ?? 0, icon: 'bi bi-people-fill', color: '#2563eb', group: 'Patients' },
-    { id: 'total-doctors', label: 'Total Doctors', value: d.total_doctors ?? 0, icon: 'bi bi-person-badge', color: '#8b5cf6', group: 'Operations' },
-    { id: 'total-users', label: 'Total Users', value: d.total_users ?? 0, icon: 'bi bi-people', color: '#0ea5e9', group: 'Operations' },
-    { id: 'today-appointments', label: 'Today Appointments', value: d.today_appointments ?? 0, icon: 'bi bi-calendar-check', color: '#10b981', group: 'Appointments' },
-    { id: 'pending-appointments', label: 'Pending Appointments', value: d.pending_appointments ?? 0, icon: 'bi bi-hourglass-split', color: '#f59e0b', group: 'Appointments' },
-    { id: 'today-queues', label: 'Queue Today', value: d.today_queues ?? 0, icon: 'bi bi-ticket-detailed', color: '#ec4899', group: 'Operations' },
-    { id: 'revenue', label: 'Revenue', value: formatCurrency(d.revenue), icon: 'bi bi-currency-dollar', color: '#f59e0b', group: 'Revenue' },
-  ]
-})
-
-const palette = ['#dbeafe', '#fef3c7', '#dcfce7', '#ede9fe', '#fce7f3', '#ffedd5']
-
-const upcomingAppointments = computed(() => {
-  const list = dashboard.value?.recent_appointments || []
-  return list.slice(0, 5).map((a, i) => ({
-    id: a.id,
-    patient: a.patient?.name || '—',
-    doctor: a.doctor?.name || '—',
-    time: a.appointment_time || '—',
-    status: a.status || 'Pending',
-    color: palette[i % palette.length],
-    initials: getInitials(a.patient?.name),
+const stats = computed(() => {
+  const raw = dashboard.value.stats ?? dashboard.value.metrics ?? []
+  return toArray(raw).map((s, i) => ({
+    id: s.id ?? `stat-${i}`,
+    label: s.label ?? s.title ?? '–',
+    value: s.value ?? '–',
+    icon: s.icon ?? 'bi bi-graph-up',
+    color: s.color ?? '#0284c7',
+    group: s.group ?? '',
+    change: s.change != null && s.change !== '' ? String(s.change) : '',
+    trend: s.trend ?? 'up',
   }))
 })
 
-const doctors = computed(() =>
-  doctorStore.list.map((d) => ({
-    name: d.name,
-    specialty: d.specialization || d.department?.name || '—',
-    available: ['available', 'on-duty', 'active'].includes(String(d.status || '').toLowerCase()),
-    color: '#dbeafe',
-    initials: getInitials(d.name),
+const appointmentSeries = computed(() => {
+  const raw = dashboard.value.appointments ?? dashboard.value.series ?? {}
+  return {
+    labels: toArray(raw?.labels ?? dashboard.value.chartLabels),
+    values: toArray(raw?.values ?? dashboard.value.chartValues),
+  }
+})
+
+const deptDist = computed(() => {
+  const raw = dashboard.value.departmentDistribution ?? dashboard.value.deptSplit
+  if (Array.isArray(raw)) {
+    return { labels: toArray(dashboard.value.departmentLabels), values: raw }
+  }
+  const obj = raw && typeof raw === 'object' ? raw : {}
+  return {
+    labels: toArray(obj.labels ?? dashboard.value.departmentLabels),
+    values: toArray(obj.values),
+  }
+})
+
+const upcomingAppointments = computed(() =>
+  toArray(dashboard.value.upcoming ?? dashboard.value.upcomingAppointments).map((a, i) => ({
+    id: a.id ?? i,
+    patient: a.patient_name ?? a.patient ?? '–',
+    doctor: a.doctor_name ?? a.doctor ?? '–',
+    time: a.time ?? a.scheduled_time ?? '–',
+    status: a.status ?? 'pending',
+    initials: getInitials(a.patient_name ?? a.patient),
+    color: palette[i % palette.length],
   }))
 )
 
-const recentActivities = computed(() => {
-  const list = dashboard.value?.recent_appointments || []
-  return list.map((a) => ({
-    id: a.id,
-    patient: a.patient?.name || '—',
-    activity: `Appointment ${String(a.status || 'pending').toLowerCase()}`,
-    department: a.doctor?.name || '—',
-    time: a.appointment_time || '—',
-    status: a.status || 'Pending',
+const doctors = computed(() =>
+  toArray(dashboard.value.doctors).map((d, i) => {
+    const available = d.available ?? d.is_available
+    const status = d.status ?? (available === false ? 'busy' : 'available')
+    return {
+      name: d.name ?? '–',
+      specialty: d.specialty ?? d.department ?? '–',
+      initials: getInitials(d.name),
+      color: palette[i % palette.length],
+      status: String(status).toLowerCase(),
+    }
+  })
+)
+
+const recentActivities = computed(() =>
+  toArray(dashboard.value.activities ?? dashboard.value.recentActivities).map((a, i) => ({
+    id: a.id ?? i,
+    patient: a.patient_name ?? a.patient ?? '–',
+    activity: a.activity ?? a.description ?? '–',
+    department: a.department ?? '–',
+    time: a.time ?? a.created_at ?? '–',
+    status: a.status ?? 'pending',
   }))
-})
+)
 
 const quickActions = [
   { label: 'Add patient', icon: 'bi bi-person-plus-fill', color: '#dbeafe', path: '/admin/patients' },
   { label: 'Book visit', icon: 'bi bi-calendar-event', color: '#dcfce7', path: '/admin/appointments' },
-  { label: 'Lab request', icon: 'bi bi-flask', color: '#fef3c7', path: '/admin/laboratory' },
+  { label: 'Lab request', icon: 'bi bi-file-earmark-medical', color: '#fef3c7', path: '/admin/laboratory' },
   { label: 'Billing', icon: 'bi bi-receipt', color: '#ede9fe', path: '/admin/billing' },
 ]
+
+const exportDashboard = () => {
+  toast.info('Dashboard export is being prepared…')
+}
 
 const goTo = (section) => {
   router.push(`/admin/${section}`)
 }
 const goToPatients = () => router.push('/admin/patients')
 
-// ── Charts ──
 const lineChartRef = ref(null)
 const doughnutChartRef = ref(null)
 let lineChart = null
@@ -300,33 +342,34 @@ const getChartLib = async () => {
   return ChartLib
 }
 
-const chartLabels = computed(() => (dashboard.value?.appointments_last_7_days || []).map((d) => String(d.date || '').slice(5)))
-const chartValues = computed(() => (dashboard.value?.appointments_last_7_days || []).map((d) => Number(d.total) || 0))
-
-const donutLabels = computed(() => Object.keys(dashboard.value?.appointments_by_status || {}).map((k) => k.charAt(0).toUpperCase() + k.slice(1)))
-const donutValues = computed(() => Object.values(dashboard.value?.appointments_by_status || {}))
-const donutColors = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#0ea5e9']
-
 const renderCharts = async () => {
   const Chart = await getChartLib()
 
-  if (lineChartRef.value) {
-    if (lineChart) lineChart.destroy()
+  if (lineChart) {
+    lineChart.destroy()
+    lineChart = null
+  }
+  if (doughnutChart) {
+    doughnutChart.destroy()
+    doughnutChart = null
+  }
+
+  if (lineChartRef.value && appointmentSeries.value.values.length) {
     lineChart = new Chart(lineChartRef.value, {
       type: 'line',
       data: {
-        labels: chartLabels.value,
+        labels: appointmentSeries.value.labels,
         datasets: [
           {
             label: 'Appointments',
-            data: chartValues.value,
-            borderColor: '#2563eb',
-            backgroundColor: 'rgba(37, 99, 235, 0.08)',
+            data: appointmentSeries.value.values,
+            borderColor: '#0284c7',
+            backgroundColor: 'rgba(2, 132, 199, 0.08)',
             fill: true,
             tension: 0.4,
             borderWidth: 2.5,
             pointRadius: 3,
-            pointBackgroundColor: '#2563eb',
+            pointBackgroundColor: '#0284c7',
             pointHoverRadius: 5,
           },
         ],
@@ -359,16 +402,15 @@ const renderCharts = async () => {
     })
   }
 
-  if (doughnutChartRef.value) {
-    if (doughnutChart) doughnutChart.destroy()
+  if (doughnutChartRef.value && deptDist.value.values.length) {
     doughnutChart = new Chart(doughnutChartRef.value, {
       type: 'doughnut',
       data: {
-        labels: donutLabels.value,
+        labels: deptDist.value.labels,
         datasets: [
           {
-            data: donutValues.value,
-            backgroundColor: donutColors,
+            data: deptDist.value.values,
+            backgroundColor: deptDist.value.labels.length ? chartColors : chartColors.slice(0, deptDist.value.values.length),
             borderWidth: 2,
             borderColor: '#ffffff',
             hoverOffset: 6,
@@ -402,20 +444,15 @@ const renderCharts = async () => {
   }
 }
 
-watch(selectedRange, () => renderCharts())
+watch(dashboard, async () => {
+  await nextTick()
+  renderCharts()
+})
 
-const loadDashboard = async () => {
-  try {
-    const res = await api.get('/admin/dashboard')
-    dashboard.value = res?.data ?? res
-  } catch (error) {
-    toast.error(error.message)
-  }
-}
+watch(selectedRange, fetchDashboard)
 
-onMounted(async () => {
-  await loadDashboard()
-  doctorStore.fetchDoctors({ page: 1, per_page: 4 }).catch(() => {})
+onMounted(() => {
+  fetchDashboard()
   renderCharts()
 })
 
@@ -506,7 +543,6 @@ onBeforeUnmount(() => {
   background: var(--primary-soft);
 }
 
-/* Charts */
 .chart-box {
   height: 240px;
   position: relative;
@@ -520,7 +556,6 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
-/* Lists */
 .visit-list,
 .doctor-list {
   display: flex;
@@ -628,6 +663,27 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   font-size: 1.05rem;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.empty-state i {
+  font-size: 1.5rem;
+  color: var(--text-muted);
+}
+
+.empty-state p {
+  margin: 0;
 }
 
 @media (max-width: 1024px) {

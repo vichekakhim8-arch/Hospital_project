@@ -1,62 +1,31 @@
 import api from './api'
 
-const BASE = '/billing'
+/* ── Invoices ── */
+export const getInvoices = async (params = {}) => api.get('/billing/invoices', { params })
 
-export const getDashboard = async () => {
-  const response = await api.get('/reports/summary')
-  return response.data
-}
+export const getInvoice = async (id) => api.get(`/billing/invoices/${id}`)
 
-export const getInvoices = async (params = {}) => {
-  const response = await api.get(`${BASE}/invoices`, { params })
-  return response.data
-}
+export const createInvoice = async (payload) => api.post('/billing/invoices', payload)
 
-export const getInvoice = async (id) => {
-  const response = await api.get(`${BASE}/invoices/${id}`)
-  return response.data
-}
+export const updateInvoice = async (id, payload) => api.put(`/billing/invoices/${id}`, payload)
 
-export const createInvoice = async (payload) => {
-  const response = await api.post(`${BASE}/invoices`, payload)
-  return response.data
-}
+export const deleteInvoice = async (id) => api.delete(`/billing/invoices/${id}`)
 
-export const updateInvoice = async (id, payload) => {
-  const response = await api.put(`${BASE}/invoices/${id}`, payload)
-  return response.data
-}
+/* ── Payments ── */
+export const getPayments = async (params = {}) => api.get('/billing/payments', { params })
 
-export const deleteInvoice = async (id) => {
-  const response = await api.delete(`${BASE}/invoices/${id}`)
-  return response.data
-}
+export const createPayment = async (payload) => api.post('/billing/payments', payload)
 
-export const getPayments = async (params = {}) => {
-  const response = await api.get(`${BASE}/payments`, { params })
-  return response.data
-}
+/* ── Revenue reports ── */
+export const getRevenueReport = async (params = {}) => api.get('/billing/reports/revenue', { params })
 
-export const payInvoice = async (invoiceId, payload) => {
-  const response = await api.post(`${BASE}/invoices/${invoiceId}/pay`, payload)
-  return response.data
-}
-
-export const getRevenueReport = async (params = {}) => {
-  const response = await api.get(`${BASE}/reports/revenue`, { params })
-  return response.data
-}
-
-export const billingService = {
-  getDashboard,
+export default {
   getInvoices,
   getInvoice,
   createInvoice,
   updateInvoice,
   deleteInvoice,
   getPayments,
-  payInvoice,
+  createPayment,
   getRevenueReport,
 }
-
-export default billingService

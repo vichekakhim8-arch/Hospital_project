@@ -94,12 +94,12 @@ async function handleSubmit() {
 
   loading.value = true
   try {
-    await forgotPassword(form.email)
+    await forgotPassword({ email: form.email.trim() })
     toast.success('Password reset link sent to your email!')
     form.email = ''
     touched.email = false
-  } catch (e) {
-    toast.error(e.message || 'Something went wrong. Please try again.')
+  } catch (error) {
+    toast.error(error?.errors?.email?.[0] || error.message || 'Something went wrong. Please try again.')
   } finally {
     loading.value = false
   }
@@ -134,7 +134,7 @@ async function handleSubmit() {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.16);
+  box-shadow: 0 8px 20px rgba(2, 132, 199, 0.16);
   overflow: hidden;
   margin-bottom: 0.35rem;
 }

@@ -1,40 +1,32 @@
 import { defineStore } from 'pinia'
-import { getNotifications, markRead, markAllRead, deleteNotification } from '../services/notificationService'
+import {
+  getNotifications,
+  markAsRead,
+  markAllAsRead,
+  deleteNotification,
+} from '../services/notificationService'
 
 export const useNotificationStore = defineStore('notification', {
   state: () => ({
-    notifications: [],
-    unreadCount: 0,
-    pagination: {
-      current_page: 1,
-      last_page: 1,
-      per_page: 20,
-      total: 0,
-    },
+    items: [],
     loading: false,
     error: null,
   }),
 
   getters: {
-    unread: (state) => state.unreadCount,
+    unreadCount: (state) => state.items.filter((item) => !item.read).length,
   },
 
   actions: {
     async fetchNotifications(params = {}) {
       this.loading = true
       this.error = null
+
       try {
         const response = await getNotifications(params)
-        const data = response?.data ?? {}
-        this.notifications = data.notifications?.data ?? data.notifications ?? []
-        this.unreadCount = data.unread_count ?? 0
-        this.pagination = {
-          current_page: data.notifications?.current_page ?? 1,
-          last_page: data.notifications?.last_page ?? 1,
-          per_page: data.notifications?.per_page ?? 20,
-          total: data.notifications?.total ?? this.notifications.length,
-        }
-        return this.notifications
+        const list = response?.data || response?.notifications || []
+        this.items = Array.isArray(list) ? list : []
+        return this.items
       } catch (error) {
         this.error = error.message
         throw error
@@ -43,26 +35,31 @@ export const useNotificationStore = defineStore('notification', {
       }
     },
 
-    async markAsRead(id) {
-      await markRead(id)
-      const notification = this.notifications.find((n) => n.id === id)
-      if (notification && !notification.read_at) {
-        notification.read_at = new Date().toISOString()
-        this.unreadCount = Math.max(0, this.unreadCount - 1)
+    async markRead(id) {
+      try {
+        await markAsRead(id)
+      } catch {
+        /* best-effort: fall through and update locally */
       }
+      this.items = this.items.map((item) => (item.id === id ? { ...item, read: true } : item))
     },
 
-    async markAllAsRead() {
-      await markAllRead()
-      this.notifications.forEach((n) => {
-        n.read_at = n.read_at || new Date().toISOString()
-      })
-      this.unreadCount = 0
+    async markAllRead() {
+      try {
+        await markAllAsRead()
+      } catch {
+        /* best-effort */
+      }
+      this.items = this.items.map((item) => ({ ...item, read: true }))
     },
 
     async removeNotification(id) {
-      await deleteNotification(id)
-      this.notifications = this.notifications.filter((n) => n.id !== id)
+      try {
+        await deleteNotification(id)
+      } catch {
+        /* best-effort */
+      }
+      this.items = this.items.filter((item) => item.id !== id)
     },
   },
 })

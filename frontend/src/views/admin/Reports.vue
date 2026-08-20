@@ -1,11 +1,16 @@
 <template>
   <div class="page">
-    <PageHeader title="Reports" subtitle="Analytics and operational insights across the hospital.">
+    <PageHeader title="Reports" subtitle="Hospital operations, patient outcomes, and financial performance.">
       <template #actions>
-        <button class="btn btn-primary" type="button" @click="refresh" :disabled="loading">
+        <select class="form-select" v-model="range" aria-label="Report period" style="width: auto">
+          <option>This Month</option>
+          <option>This Quarter</option>
+          <option>This Year</option>
+        </select>
+        <button class="btn btn-primary" type="button" @click="handleExport" :disabled="loading">
           <span v-if="loading" class="btn-spinner" aria-hidden="true"></span>
-          <i v-else class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-          Refresh
+          <i v-else class="bi bi-download" aria-hidden="true"></i>
+          Export
         </button>
       </template>
     </PageHeader>
@@ -13,95 +18,58 @@
     <!-- Stat strip -->
     <DraggableStatGrid :cards="metricCards" storage-key="admin-reports-card-order" />
 
-    <!-- Date range -->
-    <div class="card card-pad">
-      <div class="flex items-center gap-3" style="flex-wrap: wrap">
-        <div class="form-group" style="margin: 0">
-          <label class="form-label" for="r-from">From</label>
-          <input id="r-from" class="form-control" type="date" v-model="from" />
-        </div>
-        <div class="form-group" style="margin: 0">
-          <label class="form-label" for="r-to">To</label>
-          <input id="r-to" class="form-control" type="date" v-model="to" />
-        </div>
-        <button class="btn btn-outline" type="button" style="margin-top: 22px" @click="applyRange"><i class="bi bi-funnel" aria-hidden="true"></i> Apply Range</button>
-      </div>
-    </div>
-
-    <LoadingState v-if="loading" text="Generating reports…" :rows="4" />
-
+    <LoadingState v-if="loading" :rows="5" />
+    <ErrorState v-else-if="error" :message="error" @retry="fetchAll" />
     <template v-else>
-      <!-- Revenue chart -->
-      <div class="card card-pad">
-        <h3 class="card-title">Revenue Over Time</h3>
-        <div class="chart-wrap">
-          <canvas ref="chartEl"></canvas>
+      <!-- Charts -->
+      <div class="content-grid two-col">
+        <div class="card card-pad">
+          <div class="card-head compact">
+            <h3>Revenue Trend</h3>
+          </div>
+          <template v-if="revenueSeries().length">
+            <div class="bar-chart" role="img" aria-label="Monthly revenue trend bar chart">
+              <div v-for="(bar, index) in trend" :key="index" class="bar-wrapper">
+                <div class="bar" :style="{ height: bar + '%' }"></div>
+                <span class="bar-label">{{ labels[index] }}</span>
+              </div>
+            </div>
+          </template>
+          <EmptyState v-else icon="bi bi-bar-chart" title="No revenue data" message="Revenue trends will appear here once data is available." />
+        </div>
+
+        <div class="card card-pad">
+          <div class="card-head compact">
+            <h3>Department Utilization</h3>
+          </div>
+          <template v-if="departments.length">
+            <div class="department-list">
+              <div v-for="dept in departments" :key="dept.name" class="department-item">
+                <span class="dept-name">{{ dept.name }}</span>
+                <div class="dept-bar-track">
+                  <div class="dept-bar" :style="{ width: dept.value + '%', background: dept.color }"></div>
+                </div>
+                <span class="dept-value">{{ dept.value }}%</span>
+              </div>
+            </div>
+          </template>
+          <EmptyState v-else icon="bi bi-building" title="No department data" message="Department utilization will appear here once data is available." />
         </div>
       </div>
 
-      <!-- Patient report -->
+      <!-- Quick reports -->
       <div class="card card-pad">
-        <div class="flex items-center justify-between" style="margin-bottom: 0.85rem">
-          <h3 class="card-title" style="margin: 0">Patients</h3>
-          <button class="btn btn-outline btn-sm" type="button" @click="exportTable('patients')"><i class="bi bi-download" aria-hidden="true"></i> Export</button>
+        <div class="card-head compact">
+          <h3>Quick Reports</h3>
+          <span class="sub">Generate executive summaries</span>
         </div>
-        <div class="table-wrap">
-          <table class="data-table responsive">
-            <thead>
-              <tr>
-                <th>Patient</th>
-                <th>Patient ID</th>
-                <th>Status</th>
-                <th class="text-right">Appointments</th>
-                <th class="text-right">Total Billed</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in patientReport" :key="p.id">
-                <td data-label="Patient"><span class="strong">{{ p.name || '—' }}</span></td>
-                <td data-label="Patient ID"><span class="muted">{{ p.patient_number || `#${p.id}` }}</span></td>
-                <td data-label="Status"><StatusBadge :status="statusLabel(p.status)" /></td>
-                <td data-label="Appointments" class="text-right">{{ p.appointments_count ?? 0 }}</td>
-                <td data-label="Total Billed" class="text-right">{{ formatCurrency(p.total_billed) }}</td>
-              </tr>
-              <tr v-if="patientReport.length === 0">
-                <td colspan="5">
-                  <EmptyState icon="bi bi-people" title="No patient data" message="No records match the selected range." />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
 
-      <!-- Sales report -->
-      <div class="card card-pad">
-        <div class="flex items-center justify-between" style="margin-bottom: 0.85rem">
-          <h3 class="card-title" style="margin: 0">Pharmacy Sales</h3>
-          <button class="btn btn-outline btn-sm" type="button" @click="exportTable('sales')"><i class="bi bi-download" aria-hidden="true"></i> Export</button>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table responsive">
-            <thead>
-              <tr>
-                <th>Medicine</th>
-                <th class="text-right">Qty Sold</th>
-                <th class="text-right">Revenue</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in salesReport" :key="row.medicine_id || row.id">
-                <td data-label="Medicine"><span class="strong">{{ row.medicine_name || row.name || '—' }}</span></td>
-                <td data-label="Qty Sold" class="text-right">{{ row.quantity ?? row.total_quantity ?? 0 }}</td>
-                <td data-label="Revenue" class="text-right">{{ formatCurrency(row.revenue ?? row.total_revenue) }}</td>
-              </tr>
-              <tr v-if="salesReport.length === 0">
-                <td colspan="3">
-                  <EmptyState icon="bi bi-cart" title="No sales data" message="No sales match the selected range." />
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="report-grid">
+          <button v-for="report in quickReports" :key="report.title" class="report-card" type="button" @click="generateReport(report.title)" :disabled="loading">
+            <i :class="report.icon" aria-hidden="true"></i>
+            <span class="report-title">{{ report.title }}</span>
+            <small>{{ report.desc }}</small>
+          </button>
         </div>
       </div>
     </template>
@@ -109,168 +77,310 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useToast } from 'vue-toastification'
-import { reportService } from '../../services/reportService'
-import { formatCurrency } from '../../utils/formatters'
 import PageHeader from '../../components/common/PageHeader.vue'
 import DraggableStatGrid from '../../components/common/DraggableStatGrid.vue'
-import StatusBadge from '../../components/common/StatusBadge.vue'
-import EmptyState from '../../components/common/EmptyState.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { getReports, getPatientReport, getPharmacyReport, getRevenueReport } from '../../services/reportService'
+import { formatCurrency, toNumber } from '../../utils/formatters.js'
 
 const toast = useToast()
 
-const statusLabel = (s) => {
-  const str = String(s || '').trim()
-  if (!str) return str
-  return str
-    .split(/[\s_-]+/)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-}
-
-const today = new Date()
-const to = ref(today.toISOString().slice(0, 10))
-const from = ref(new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10))
+const range = ref('This Month')
 
 const loading = ref(false)
-const summary = ref({})
-const patientReport = ref([])
-const salesReport = ref([])
-const revenueSeries = ref([])
-const revenueLabels = ref([])
+const error = ref('')
 
-const chartEl = ref(null)
-let chart = null
+const patientReports = ref([])
+const medicalReports = ref([])
+const pharmacyReports = ref([])
+const revenueReport = ref(null)
 
-const load = async () => {
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
+}
+
+async function fetchAll() {
   loading.value = true
-  const params = { from: from.value, to: to.value }
-  try {
-    const [summaryRes, patientRes, revenueRes, salesRes] = await Promise.all([
-      reportService.getSummary(),
-      reportService.getPatientReport(params),
-      reportService.getRevenueReport(params),
-      reportService.getSalesReport(params),
-    ])
-    summary.value = summaryRes?.data ?? summaryRes ?? {}
-    patientReport.value = (patientRes?.data?.data ?? patientRes?.data ?? [])
-    salesReport.value = (salesRes?.data?.data ?? salesRes?.data ?? [])
+  error.value = ''
+  const [pr, mr, phr, rev] = await Promise.allSettled([
+    getPatientReport(),
+    getReports(),
+    getPharmacyReport(),
+    getRevenueReport(),
+  ])
+  if (pr.status === 'fulfilled') patientReports.value = toList(pr.value)
+  if (mr.status === 'fulfilled') medicalReports.value = toList(mr.value)
+  if (phr.status === 'fulfilled') pharmacyReports.value = toList(phr.value)
+  if (rev.status === 'fulfilled') revenueReport.value = rev.value?.data ?? rev.value?.items ?? rev.value ?? null
+  if (pr.status === 'rejected' && mr.status === 'rejected' && phr.status === 'rejected' && rev.status === 'rejected') {
+    error.value = pr.reason?.message || 'Unable to load reports'
+  }
+  loading.value = false
+}
 
-    const rev = revenueRes?.data ?? revenueRes ?? {}
-    const labels = rev.labels || Object.keys(rev.daily || {})
-    const values = rev.values || Object.values(rev.daily || {})
-    revenueLabels.value = labels.map((l) => String(l).slice(0, 10))
-    revenueSeries.value = values
-    renderChart()
-  } catch (error) {
-    toast.error(error.message)
+onMounted(fetchAll)
+
+const revenueSeries = () => {
+  const r = revenueReport.value
+  if (!r || typeof r !== 'object') return []
+  return Array.isArray(r.monthly) ? r.monthly : Array.isArray(r.series) ? r.series : Array.isArray(r.data) ? r.data : []
+}
+
+const seriesValue = (m) => toNumber(m.value) || toNumber(m.total) || toNumber(m.revenue) || 0
+
+const trend = computed(() => {
+  const series = revenueSeries()
+  if (!series.length) return []
+  const max = Math.max(1, ...series.map(seriesValue))
+  return series.map((m) => Math.round((seriesValue(m) / max) * 100))
+})
+
+const labels = computed(() => revenueSeries().map((m) => m.month || m.label || m.name || '–'))
+
+const departments = computed(() => {
+  const items = medicalReports.value
+  if (!items.length) return []
+  const counts = {}
+  items.forEach((r) => {
+    const name = r.department || r.dept || r.module || 'Other'
+    counts[name] = (counts[name] || 0) + 1
+  })
+  const total = Math.max(1, items.length)
+  const palette = ['#0284c7', '#7c3aed', '#16a34a', '#f59e0b', '#dc2626', '#0d9488']
+  return Object.entries(counts)
+    .slice(0, 6)
+    .map(([name, count], i) => ({
+      name,
+      value: Math.round((count / total) * 100),
+      color: palette[i % palette.length],
+    }))
+})
+
+const revenueTotal = computed(() => {
+  const r = revenueReport.value
+  if (!r) return null
+  if (r.total !== undefined && r.total !== null) return toNumber(r.total)
+  const series = revenueSeries()
+  return series.length ? series.reduce((sum, m) => sum + seriesValue(m), 0) : null
+})
+
+const metricCards = computed(() => [
+  { id: 'patients', label: 'Patient Visits', value: patientReports.value.length || '–', icon: 'bi bi-people-fill', color: 'var(--primary)' },
+  { id: 'revenue', label: 'Revenue', value: revenueTotal.value !== null ? formatCurrency(revenueTotal.value) : '–', icon: 'bi bi-currency-dollar', color: 'var(--success)' },
+  { id: 'pharmacy', label: 'Pharmacy Records', value: pharmacyReports.value.length || '–', icon: 'bi bi-capsule', color: 'var(--warning)' },
+  { id: 'clinical', label: 'Clinical Records', value: medicalReports.value.length || '–', icon: 'bi bi-clipboard2-pulse', color: 'var(--teal)' },
+])
+
+const quickReports = [
+  { title: 'Patient Report', desc: 'Demographics & visit analytics', icon: 'bi bi-people-fill' },
+  { title: 'Financial Report', desc: 'Revenue, invoices & collections', icon: 'bi bi-cash-stack' },
+  { title: 'Pharmacy Report', desc: 'Inventory, sales & restocks', icon: 'bi bi-capsule' },
+  { title: 'Clinical Report', desc: 'Outcomes & department metrics', icon: 'bi bi-clipboard2-pulse' },
+]
+
+const handleExport = () => {
+  const total = patientReports.value.length + medicalReports.value.length + pharmacyReports.value.length
+  if (!total) {
+    toast.info('No report data to export')
+    return
+  }
+  window.print()
+}
+
+const generateReport = async (title) => {
+  if (loading.value) return
+  loading.value = true
+  try {
+    let data = []
+    if (title.includes('Patient')) data = toList(await getPatientReport())
+    else if (title.includes('Financial')) data = toList(await getRevenueReport())
+    else if (title.includes('Pharmacy')) data = toList(await getPharmacyReport())
+    else data = toList(await getReports())
+    if (data.length) toast.success(`${title}: ${data.length} record(s)`)
+    else toast.info(`${title}: no data available yet`)
+  } catch (e) {
+    toast.error(e.message)
   } finally {
     loading.value = false
   }
 }
-
-const applyRange = () => {
-  if (from.value && to.value && from.value > to.value) {
-    toast.error('From date must be before To date')
-    return
-  }
-  load()
-}
-
-const refresh = () => load()
-
-async function renderChart() {
-  await nextTick()
-  if (chart) {
-    chart.destroy()
-    chart = null
-  }
-  if (!chartEl.value) return
-  const { Chart, registerables } = await import('chart.js/auto')
-  const chartModule = Chart.default ?? Chart
-  const registry = chartModule.registry
-  registerables.forEach((r) => registry.register(r))
-
-  chart = new chartModule(chartEl.value.getContext('2d'), {
-    type: 'line',
-    data: {
-      labels: revenueLabels.value,
-      datasets: [
-        {
-          label: 'Revenue',
-          data: revenueSeries.value,
-          borderColor: '#2a7de1',
-          backgroundColor: 'rgba(42, 125, 225, 0.12)',
-          fill: true,
-          tension: 0.35,
-          pointRadius: 3,
-        },
-      ],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: { callbacks: { label: (ctx) => formatCurrency(ctx.parsed.y) } },
-      },
-      scales: {
-        y: { ticks: { callback: (v) => formatCurrency(v) } },
-      },
-    },
-  })
-}
-
-const exportTable = (kind) => {
-  const rows = kind === 'patients' ? patientReport.value : salesReport.value
-  if (!rows.length) {
-    toast.info('Nothing to export')
-    return
-  }
-  const header = kind === 'patients' ? ['Name', 'ID', 'Status', 'Appointments', 'Total Billed'] : ['Medicine', 'Quantity', 'Revenue']
-  const csv = [
-    header.join(','),
-    ...rows.map((r) =>
-      kind === 'patients'
-        ? [r.name, r.patient_number || r.id, r.status, r.appointments_count ?? 0, r.total_billed ?? 0].join(',')
-        : [r.medicine_name || r.name, r.quantity ?? r.total_quantity ?? 0, r.revenue ?? r.total_revenue ?? 0].join(',')
-    ),
-  ].join('\n')
-  const blob = new Blob([csv], { type: 'text/csv' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${kind}-report-${to.value}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
-  toast.success(`${kind === 'patients' ? 'Patients' : 'Sales'} report exported`)
-}
-
-onMounted(load)
-onBeforeUnmount(() => {
-  if (chart) chart.destroy()
-})
-
-const metricCards = computed(() => [
-  { id: 'total-patients', label: 'Total Patients', value: summary.value.total_patients ?? 0, icon: 'bi bi-people', color: 'var(--primary)' },
-  { id: 'revenue', label: 'Revenue', value: formatCurrency(summary.value.total_revenue ?? summary.value.revenue ?? 0), icon: 'bi bi-cash-stack', color: 'var(--success)' },
-  { id: 'appointments', label: 'Appointments', value: summary.value.total_appointments ?? 0, icon: 'bi bi-calendar-check', color: 'var(--purple)' },
-  { id: 'avg-ticket', label: 'Avg. Ticket', value: formatCurrency(summary.value.avg_invoice ?? 0), icon: 'bi bi-receipt', color: 'var(--warning)' },
-])
 </script>
 
 <style scoped>
-.chart-wrap {
-  position: relative;
-  height: 320px;
+.page {
+  padding-bottom: 1.5rem;
 }
 
-.card-title {
+.content-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.card-head h3 {
+  margin: 0;
   font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.sub {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.bar-chart {
+  height: 200px;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.6rem;
+  padding: 1rem 0.25rem 0.1rem;
+}
+
+.bar-wrapper {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  gap: 0.5rem;
+}
+
+.bar {
+  width: 100%;
+  max-width: 30px;
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(180deg, rgba(2, 132, 199, 0.9), rgba(2, 132, 199, 0.45));
+  min-height: 16px;
+}
+
+.bar-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.department-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.department-item {
+  display: grid;
+  grid-template-columns: 110px 1fr auto;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.dept-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.dept-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 50px;
+  overflow: hidden;
+  background: var(--gray-200);
+}
+
+.dept-bar {
+  height: 100%;
+  border-radius: inherit;
+}
+
+.dept-value {
+  min-width: 38px;
+  text-align: right;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.report-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.report-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--surface), var(--gray-50));
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.report-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+  border-color: var(--primary-soft-2);
+}
+
+.report-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.report-card i {
+  font-size: 1.3rem;
+  color: var(--primary);
+}
+
+.report-title {
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-strong);
-  margin-bottom: 0.85rem;
+}
+
+.report-card small {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+@media (max-width: 980px) {
+  .content-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .report-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .report-grid,
+  .department-item {
+    grid-template-columns: 1fr;
+  }
+
+  .dept-name,
+  .dept-value {
+    text-align: left;
+  }
 }
 </style>

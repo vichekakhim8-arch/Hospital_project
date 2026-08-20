@@ -8,7 +8,11 @@
 
     <div class="split-2 reg-layout">
       <div class="card reg-form-card">
-        <div class="card-head"><div><h3>{{ editing ? 'Edit patient' : 'New patient' }}</h3><div class="sub">Personal & contact details</div></div></div>
+        <div class="card-head"><div><h3>{{ editing ? 'Edit patient' : 'New patient' }}</h3><div class="sub">Personal &amp; contact details</div></div></div>
+        <div v-if="errors.form" class="alert alert-danger">
+          <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+          {{ errors.form }}
+        </div>
         <form class="reg-form" @submit.prevent="save" novalidate>
           <div class="form-group">
             <label class="form-label" for="pr-name">Full name</label>
@@ -18,15 +22,15 @@
           <div class="grid grid-3">
             <div class="form-group">
               <label class="form-label" for="pr-gender">Gender</label>
-              <select id="pr-gender" class="form-control form-select" v-model="form.gender"><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select>
+              <select id="pr-gender" class="form-control form-select" v-model="form.gender"><option>Male</option><option>Female</option><option>Other</option></select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="pr-dob">Date of birth</label>
-              <input id="pr-dob" class="form-control" type="date" v-model="form.date_of_birth" />
+              <label class="form-label" for="pr-age">Age</label>
+              <input id="pr-age" class="form-control" type="number" min="0" max="120" v-model.number="form.age" />
             </div>
             <div class="form-group">
               <label class="form-label" for="pr-blood">Blood</label>
-              <select id="pr-blood" class="form-control form-select" v-model="form.blood_type"><option value="">Unknown</option><option>O+</option><option>O-</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option></select>
+              <select id="pr-blood" class="form-control form-select" v-model="form.blood"><option>O+</option><option>O-</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option></select>
             </div>
           </div>
           <div class="grid grid-2">
@@ -59,94 +63,109 @@
       </div>
 
       <div class="card">
-        <div class="card-head"><div><h3>Patient list</h3><div class="sub">{{ total }} registered</div></div></div>
+        <div class="card-head"><div><h3>Patient list</h3><div class="sub">{{ patients.length }} registered</div></div></div>
         <div class="toolbar" style="margin-bottom:0.9rem">
           <SearchInput v-model="search" placeholder="Search patients…" label="Search patients" />
         </div>
-        <LoadingState v-if="loading" text="Loading patients…" />
-        <div v-else class="pat-list">
-          <div v-for="p in patients" :key="p.id" class="pat-row" :class="{ active: editing===p.id }">
-            <div class="avatar sm">{{ initials(p.name) }}</div>
-            <div class="pat-info">
-              <div class="pat-name">{{ p.name }}</div>
-              <div class="pat-sub">{{ p.gender || '—' }} · {{ age(p.date_of_birth) }}y · <span class="badge badge-danger" style="font-size:0.6rem">{{ p.blood_type || '—' }}</span></div>
+        <LoadingState v-if="loading" :rows="4" />
+        <ErrorState v-else-if="error" :message="error" @retry="fetchPatients" />
+        <template v-else>
+          <div class="pat-list">
+            <div v-for="p in pagedPatients" :key="p.id" class="pat-row" :class="{ active: editing===p.id }">
+              <div class="avatar sm">{{ initials(p.name) }}</div>
+              <div class="pat-info">
+                <div class="pat-name">{{ p.name }}</div>
+                <div class="pat-sub">{{ p.gender ?? '—' }} · {{ p.age ?? '—' }}y · <span class="badge badge-danger" style="font-size:0.6rem">{{ p.blood ?? p.blood_type ?? '—' }}</span></div>
+              </div>
+              <div class="row-actions">
+                <IconButton icon="bi bi-pencil" label="Edit patient" @click="openForm(p)" />
+                <IconButton icon="bi bi-calendar-plus" label="Book appointment" @click="book(p)" />
+              </div>
             </div>
-            <div class="row-actions">
-              <IconButton icon="bi bi-pencil" label="Edit patient" @click="openForm(p)" />
-              <IconButton icon="bi bi-calendar-plus" label="Book appointment" @click="book(p)" />
-            </div>
+            <EmptyState v-if="!pagedPatients.length" icon="bi bi-people" title="No patients found" message="Try a different search." />
           </div>
-          <EmptyState v-if="!patients.length" icon="bi bi-people" title="No patients found" message="Try a different search." />
-        </div>
+          <div class="card-pad flex items-center table-footer">
+            <span class="pagination-info">Showing {{ start }}–{{ end }} of {{ filtered.length }} patients</span>
+            <AppPagination :current-page="currentPage" :total-pages="totalPages" @change="currentPage = $event" />
+          </div>
+        </template>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'vue-toastification'
-import { receptionistService } from '../../services/receptionistService'
 import PageHeader from '../../components/common/PageHeader.vue'
 import SearchInput from '../../components/common/SearchInput.vue'
 import IconButton from '../../components/common/IconButton.vue'
 import EmptyState from '../../components/common/EmptyState.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
+import ErrorState from '../../components/common/ErrorState.vue'
+import AppPagination from '../../components/common/AppPagination.vue'
+import { getInitials } from '../../utils/formatters.js'
+import { mapServerErrors } from '../../utils/validators.js'
+import { getPatients, createPatient, updatePatient } from '../../services/patientService'
 
 const router = useRouter()
 const toast = useToast()
 
 const search = ref('')
+const currentPage = ref(1)
+const perPage = 8
 const editing = ref(null)
 const saving = ref(false)
-const loading = ref(false)
 const errors = ref({})
-const form = ref(blank())
+
+const loading = ref(false)
+const error = ref('')
 const patients = ref([])
-const total = ref(0)
+
+const form = ref(blank())
 
 function blank() {
-  return { name: '', gender: 'male', date_of_birth: '', blood_type: 'O+', phone: '', email: '', address: '', notes: '' }
+  return { name: '', gender: 'Male', age: null, blood: 'O+', phone: '', email: '', address: '', notes: '' }
 }
 
-const load = async () => {
+function toList(res) {
+  const list = res?.data ?? res?.items ?? res ?? []
+  return Array.isArray(list) ? list : []
+}
+
+async function fetchPatients() {
   loading.value = true
+  error.value = ''
   try {
-    const res = await receptionistService.getPatients({ search: search.value || undefined, per_page: 50 })
-    patients.value = res?.data?.data ?? []
-    total.value = res?.data?.total ?? 0
-  } catch (error) {
-    toast.error(error.message)
+    patients.value = toList(await getPatients())
+  } catch (e) {
+    error.value = e.message
   } finally {
     loading.value = false
   }
 }
 
-watch(search, () => load())
+const initials = (n) => getInitials(n)
 
-const initials = (n) => (n || 'NA').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase() || 'NA'
+const filtered = computed(() =>
+  patients.value.filter((p) => {
+    const q = search.value.toLowerCase()
+    const name = String(p.name ?? '').toLowerCase()
+    const phone = String(p.phone ?? '')
+    return !q || name.includes(q) || phone.includes(q) || String(p.id ?? '').includes(q)
+  })
+)
 
-const age = (dob) => {
-  if (!dob) return '—'
-  const d = new Date(dob)
-  if (isNaN(d)) return '—'
-  return Math.floor((Date.now() - d.getTime()) / (365.25 * 24 * 3600 * 1000))
-}
+const totalPages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
+const start = computed(() => (currentPage.value - 1) * perPage + 1)
+const end = computed(() => Math.min(currentPage.value * perPage, filtered.value.length))
+const pagedPatients = computed(() => filtered.value.slice((currentPage.value - 1) * perPage, currentPage.value * perPage))
 
 function openForm(p) {
-  editing.value = p ? p.id : null
+  editing.value = p ? p.id ?? null : null
   form.value = p
-    ? {
-        name: p.name,
-        gender: p.gender || 'male',
-        date_of_birth: p.date_of_birth || '',
-        blood_type: p.blood_type || 'O+',
-        phone: p.phone || '',
-        email: p.email || '',
-        address: p.address || '',
-        notes: p.notes || '',
-      }
+    ? { name: p.name ?? '', gender: p.gender ?? 'Male', age: p.age ?? null, blood: p.blood ?? p.blood_type ?? 'O+', phone: p.phone ?? '', email: p.email ?? '', address: p.address ?? '', notes: p.notes ?? '' }
     : blank()
   errors.value = {}
 }
@@ -157,46 +176,51 @@ function reset() {
   errors.value = {}
 }
 
+function payload() {
+  const f = form.value
+  return { name: f.name, gender: f.gender, age: f.age, blood: f.blood, phone: f.phone, email: f.email, address: f.address, notes: f.notes }
+}
+
 async function save() {
   if (saving.value) return
   if (!form.value.name.trim()) {
     errors.value = { name: 'Patient name is required' }
     return
   }
-  errors.value = {}
   saving.value = true
+  errors.value = {}
   try {
-    const payload = {
-      name: form.value.name,
-      gender: form.value.gender,
-      date_of_birth: form.value.date_of_birth || undefined,
-      blood_type: form.value.blood_type || undefined,
-      phone: form.value.phone || undefined,
-      email: form.value.email || undefined,
-      address: form.value.address || undefined,
-      notes: form.value.notes || undefined,
-    }
     if (editing.value) {
-      await receptionistService.updatePatient(editing.value, payload)
+      await updatePatient(editing.value, payload())
       toast.success('Patient updated')
     } else {
-      await receptionistService.createPatient(payload)
+      await createPatient(payload())
       toast.success('Patient registered')
     }
     reset()
-    await load()
-  } catch (error) {
-    toast.error(error.message)
+    currentPage.value = 1
+    await fetchPatients()
+  } catch (e) {
+    if (e.status === 422 && e.errors) {
+      errors.value = mapServerErrors(e.errors)
+    } else {
+      errors.value = { form: e.message }
+      toast.error(e.message)
+    }
   } finally {
     saving.value = false
   }
 }
 
 function book(p) {
-  router.push({ path: '/receptionist/appointments', query: { patient: p.name } })
+  router.push({ path: '/receptionist/appointments', query: { patient: p.name ?? '' } })
 }
 
-onMounted(load)
+watch(search, () => {
+  currentPage.value = 1
+})
+
+onMounted(fetchPatients)
 </script>
 
 <style scoped>
@@ -212,6 +236,16 @@ onMounted(load)
 .pat-info { flex: 1; min-width: 0; }
 .pat-name { font-weight: 600; color: var(--text-strong); font-size: 0.88rem; }
 .pat-sub { font-size: 0.74rem; color: var(--text-muted); }
+
+.table-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+}
+
+.alert-danger {
+  margin: 1.25rem 1.25rem 0;
+}
 
 @media (max-width: 1100px) {
   .reg-layout { grid-template-columns: 1fr; }

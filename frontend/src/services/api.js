@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api'
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -21,20 +21,26 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+/**
+ * Normalizes API failures into a single ApiError shape:
+ *   { message, status, errors: { field: [messages] } }
+ * `errors` carries Laravel 422 validation failures so forms can map them.
+ */
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    const status = error?.response?.status
-    const data = error?.response?.data || {}
+    const response = error?.response
+    const status = response?.status || 0
+    const payload = response?.data || {}
+    const message =
+      typeof payload?.message === 'string'
+        ? payload.message
+        : error?.message || 'Request failed'
 
-    if (status === 401) {
-      localStorage.removeItem('smart_hospital_token')
-      localStorage.removeItem('smart_hospital_user')
-    }
-
-    const apiError = new Error(data.message || error.message || 'Request failed')
+    const apiError = new Error(message)
+    apiError.name = 'ApiError'
     apiError.status = status
-    apiError.errors = data.errors || null
+    apiError.errors = payload?.errors && typeof payload.errors === 'object' ? payload.errors : null
 
     return Promise.reject(apiError)
   }
